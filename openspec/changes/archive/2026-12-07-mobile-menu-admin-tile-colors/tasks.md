@@ -33,7 +33,7 @@
 ## 5. Integration check
 
 - [x] 5.1 Run `flutter analyze` and `flutter test` in `app/` and `./mvnw test` in `backend/`; all pass
-- [ ] 5.2 Manually check in the browser with a phone-sized window (e.g. 390×844): open a category, edit an item, choose a colour, save, and confirm the order screen shows the compact tile in that colour and the menu admin shows the same colours as the order screen, also for automatic items
+- [x] 5.2 Manually check in the browser with a phone-sized window (e.g. 390×844): open a category, edit an item, choose a colour, save, and confirm the order screen shows the compact tile in that colour and the menu admin shows the same colours as the order screen, also for automatic items
 
 ## Workflow follow-up
 
