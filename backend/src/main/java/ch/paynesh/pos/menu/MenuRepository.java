@@ -13,7 +13,7 @@ public class MenuRepository {
 
 	private static final String ITEM_COLUMNS = """
 			id, category_id, name, price_rappen, description, display_order, active, image_ref, duration_min,
-			vat_rate_permille""";
+			vat_rate_permille, fill_color""";
 
 	private final JdbcClient jdbc;
 
@@ -84,26 +84,34 @@ public class MenuRepository {
 		return jdbc.sql("SELECT " + ITEM_COLUMNS + " FROM menu_item WHERE id = ?").param(id).query(this::mapItem).optional();
 	}
 
+	/** Inserts an item with the automatic fill colour. */
 	public long insertItem(long categoryId, String name, int priceRappen, String description,
 			boolean active, Integer durationMin, int vatRatePermille) {
+		return insertItem(categoryId, name, priceRappen, description, active, durationMin, vatRatePermille, null);
+	}
+
+	public long insertItem(long categoryId, String name, int priceRappen, String description,
+			boolean active, Integer durationMin, int vatRatePermille, Integer fillColor) {
 		return jdbc.sql("""
 				INSERT INTO menu_item (category_id, name, price_rappen, description, active, duration_min,
-				                       vat_rate_permille, display_order)
-				VALUES (?, ?, ?, ?, ?, ?, ?,
+				                       vat_rate_permille, fill_color, display_order)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?,
 				        (SELECT coalesce(max(display_order), -1) + 1 FROM menu_item WHERE category_id = ?))
 				RETURNING id""")
-			.params(categoryId, name, priceRappen, description, active, durationMin, vatRatePermille, categoryId)
+			.params(categoryId, name, priceRappen, description, active, durationMin, vatRatePermille, fillColor,
+					categoryId)
 			.query(Long.class)
 			.single();
 	}
 
 	public void updateItem(long id, long categoryId, String name, int priceRappen, String description,
-			boolean active, Integer durationMin, int vatRatePermille) {
+			boolean active, Integer durationMin, int vatRatePermille, Integer fillColor) {
 		jdbc.sql("""
 				UPDATE menu_item SET category_id = ?, name = ?, price_rappen = ?, description = ?,
-				                     active = ?, duration_min = ?, vat_rate_permille = ?, updated_at = now()
+				                     active = ?, duration_min = ?, vat_rate_permille = ?, fill_color = ?,
+				                     updated_at = now()
 				WHERE id = ?""")
-			.params(categoryId, name, priceRappen, description, active, durationMin, vatRatePermille, id)
+			.params(categoryId, name, priceRappen, description, active, durationMin, vatRatePermille, fillColor, id)
 			.update();
 	}
 
@@ -151,7 +159,8 @@ public class MenuRepository {
 		return new MenuItem(rs.getLong("id"), rs.getLong("category_id"), rs.getString("name"),
 				rs.getInt("price_rappen"), rs.getString("description"),
 				rs.getInt("display_order"), rs.getBoolean("active"), rs.getString("image_ref"),
-				rs.getObject("duration_min", Integer.class), rs.getInt("vat_rate_permille"));
+				rs.getObject("duration_min", Integer.class), rs.getInt("vat_rate_permille"),
+				rs.getObject("fill_color", Integer.class));
 	}
 
 }

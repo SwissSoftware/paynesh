@@ -16,6 +16,7 @@ import org.springframework.web.filter.ShallowEtagHeaderFilter;
 import ch.paynesh.pos.common.Money;
 import ch.paynesh.pos.common.VatRates;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.tags.Tag;
 
 /** The menu as waiters see it: active items only, grouped by category, in display order. */
@@ -31,7 +32,8 @@ public class WaiterMenuController {
 
 	/** {@code durationMin} is optional for any item; {@code vatRate} is a percentage such as "8.1". */
 	public record MenuItemView(long id, String name, String price, String description,
-			String imageUrl, Integer durationMin, String vatRate) {
+			String imageUrl, Integer durationMin, String vatRate,
+			@Schema(description = MenuAdminController.FILL_COLOR_DESCRIPTION) Integer fillColor) {
 	}
 
 	public record MenuCategoryView(long id, String name, List<MenuItemView> items) {
@@ -55,7 +57,7 @@ public class WaiterMenuController {
 				.stream()
 				.map(i -> new MenuItemView(i.id(), i.name(), Money.format(i.priceRappen()),
 						i.description(), MenuAdminController.imageUrlFor(i.imageRef()), i.durationMin(),
-						VatRates.format(i.vatRatePermille())))
+						VatRates.format(i.vatRatePermille()), i.fillColor()))
 				.toList();
 			if (!items.isEmpty()) {
 				categories.add(new MenuCategoryView(c.id(), c.name(), items));

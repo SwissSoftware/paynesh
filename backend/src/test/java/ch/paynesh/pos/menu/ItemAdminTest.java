@@ -301,6 +301,58 @@ class ItemAdminTest extends MenuTestSupport {
 			.andExpect(jsonPath("$.vatRate").value("0.0"));
 	}
 
+	@Test
+	void createWithFillColor() throws Exception {
+		postItem(json("categoryId", hotDrinks, "name", "Lager", "price", "6.00", "fillColor", 3))
+			.andExpect(status().isCreated())
+			.andExpect(jsonPath("$.fillColor").value(3));
+	}
+
+	@Test
+	void createWithoutFillColorStoresAutomatic() throws Exception {
+		long id = createItem(hotDrinks, "Fanta", "4.50");
+		assertThat(fillColorInDb(id)).isNull();
+		mvc.perform(get("/admin/items").header(HttpHeaders.AUTHORIZATION, bearer(admin)))
+			.andExpect(jsonPath("$[0].fillColor").doesNotExist());
+	}
+
+	@Test
+	void updateToFillColorAndBackToAutomatic() throws Exception {
+		long id = createItem(hotDrinks, "Cola", "4.50");
+		update(id, json("categoryId", hotDrinks, "name", "Cola", "price", "4.50", "fillColor", 9))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.fillColor").value(9));
+		assertThat(fillColorInDb(id)).isEqualTo(9);
+		update(id, json("categoryId", hotDrinks, "name", "Cola", "price", "4.50", "fillColor", null))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.fillColor").doesNotExist());
+		assertThat(fillColorInDb(id)).isNull();
+	}
+
+	@Test
+	void fillColorOutsideThePaletteIsRejectedAndChangesNothing() throws Exception {
+		long id = createItem(hotDrinks, "Cola", "4.50");
+		update(id, json("categoryId", hotDrinks, "name", "Cola", "price", "4.50", "fillColor", 2));
+		for (int color : new int[] { 10, -1 }) {
+			update(id, json("categoryId", hotDrinks, "name", "Cola Zero", "price", "5.00", "fillColor", color))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.errors.fillColor").exists());
+			postItem(json("categoryId", hotDrinks, "name", "X", "price", "1.00", "fillColor", color))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.errors.fillColor").exists());
+		}
+		mvc.perform(get("/admin/items").header(HttpHeaders.AUTHORIZATION, bearer(admin)))
+			.andExpect(jsonPath("$.length()").value(1))
+			.andExpect(jsonPath("$[0].name").value("Cola"))
+			.andExpect(jsonPath("$[0].price").value("4.50"))
+			.andExpect(jsonPath("$[0].fillColor").value(2));
+	}
+
+	private Integer fillColorInDb(long id) {
+		return jdbc.sql("SELECT fill_color FROM menu_item WHERE id = ?").param(id).query(Integer.class).optional()
+			.orElse(null);
+	}
+
 	private ResultActions postItem(String body) throws Exception {
 		return mvc.perform(post("/admin/items")
 			.header(HttpHeaders.AUTHORIZATION, bearer(admin))

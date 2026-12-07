@@ -155,7 +155,7 @@ public abstract class IntegrationTest {
 		return "Bearer " + token;
 	}
 
-	/** Builds a flat JSON object from key/value pairs; values are strings unless they are Boolean or Number. */
+	/** Builds a flat JSON object from key/value pairs; values are strings unless they are null, Boolean, or Number. */
 	protected static String json(Object... keyValues) {
 		var sb = new StringBuilder("{");
 		for (int i = 0; i < keyValues.length; i += 2) {
@@ -164,7 +164,7 @@ public abstract class IntegrationTest {
 			}
 			Object v = keyValues[i + 1];
 			sb.append('"').append(keyValues[i]).append("\":");
-			sb.append(v instanceof Boolean || v instanceof Number ? v.toString() : "\"" + v + "\"");
+			sb.append(v == null || v instanceof Boolean || v instanceof Number ? String.valueOf(v) : "\"" + v + "\"");
 		}
 		return sb.append('}').toString();
 	}

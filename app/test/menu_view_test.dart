@@ -131,6 +131,75 @@ void main() {
     expect(fillOf(tester, fanta), fill);
   });
 
+  group('chosen fill colour', () {
+    testWidgets('a chosen colour is used on the compact tile', (tester) async {
+      // Spec menu-catalog, "Choose a colour".
+      late int cola;
+      await openMenu(tester, (b) {
+        cola = b.addItem(b.addCategory('Soft drinks'), 'Cola', '4.50', fillColor: 8);
+      });
+
+      expect(fillOf(tester, cola), itemFillColors[8]);
+    });
+
+    testWidgets('two neighbours with the same chosen colour both show it', (tester) async {
+      // Spec menu-catalog, "Chosen colour wins".
+      late int lager, pils;
+      await openMenu(tester, (b) {
+        final beer = b.addCategory('Beer');
+        lager = b.addItem(beer, 'Lager', '6.00', fillColor: 8);
+        pils = b.addItem(beer, 'Pils', '6.00', fillColor: 8);
+      });
+
+      expect(fillOf(tester, lager), itemFillColors[8]);
+      expect(fillOf(tester, pils), itemFillColors[8]);
+      expect(borderOf(tester, lager), categoryColors.first);
+      expect(borderOf(tester, pils), categoryColors.first);
+    });
+
+    testWidgets('automatic items keep their colour by position', (tester) async {
+      late int cola, fanta, sprite;
+      await openMenu(tester, (b) {
+        final soft = b.addCategory('Soft drinks');
+        cola = b.addItem(soft, 'Cola', '4.50');
+        fanta = b.addItem(soft, 'Fanta', '4.50', fillColor: 5);
+        sprite = b.addItem(soft, 'Sprite', '4.50');
+      });
+
+      expect(fillOf(tester, cola), itemFillColors[0]);
+      expect(fillOf(tester, fanta), itemFillColors[5]);
+      expect(fillOf(tester, sprite), itemFillColors[2]);
+    });
+
+    testWidgets('a colour outside the palette falls back to automatic', (tester) async {
+      late int cola, fanta;
+      await openMenu(tester, (b) {
+        final soft = b.addCategory('Soft drinks');
+        cola = b.addItem(soft, 'Cola', '4.50', fillColor: itemFillColors.length);
+        fanta = b.addItem(soft, 'Fanta', '4.50', fillColor: -1);
+      });
+
+      expect(fillOf(tester, cola), itemFillColors[0]);
+      expect(fillOf(tester, fanta), itemFillColors[1]);
+    });
+
+    testWidgets('a chosen colour stays with a filter', (tester) async {
+      late int soft, fanta;
+      await openMenu(tester, (b) {
+        b.addItem(b.addCategory('Pizza'), 'Margherita', '18.00');
+        soft = b.addCategory('Soft drinks');
+        b.addItem(soft, 'Cola', '4.50');
+        fanta = b.addItem(soft, 'Fanta', '4.50', fillColor: 6);
+      });
+      expect(fillOf(tester, fanta), itemFillColors[6]);
+
+      await tester.tap(find.byKey(Key('category-chip-$soft')));
+      await tester.pumpAndSettle();
+
+      expect(fillOf(tester, fanta), itemFillColors[6]);
+    });
+  });
+
   test('text is readable on every fill colour', () {
     // Spec menu-catalog, "Readable text on coloured tiles": WCAG AA, 4.5:1.
     for (final fill in itemFillColors) {

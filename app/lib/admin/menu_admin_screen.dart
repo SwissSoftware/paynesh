@@ -2,11 +2,17 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../api/api_client.dart';
+import '../menu/menu_browser.dart' show fillIndexes, itemFillColors, itemTextColor;
 import '../settings/settings_models.dart';
 import 'menu_admin_api.dart';
 
-/// Admin: categories on the left, the selected category's items on the right.
-/// Items of all types (food, drink, service) can be mixed (spec menu-catalog).
+/// Width from which categories and items are shown side by side; below it they
+/// are shown one after the other (the home shell's breakpoint).
+const menuAdminWideBreakpoint = 720.0;
+
+/// Admin: categories on the left, the selected category's items on the right;
+/// on phones one after the other. Items of all types (food, drink, service) can
+/// be mixed (spec menu-catalog).
 class MenuAdminScreen extends StatefulWidget {
   const MenuAdminScreen({
     super.key,
@@ -33,6 +39,9 @@ class _MenuAdminScreenState extends State<MenuAdminScreen> {
   List<AdminCategory>? _categories;
   List<AdminItem> _items = [];
   int? _selectedId;
+
+  /// Narrow layout only: true while the items of [_selectedId] are shown.
+  bool _showItems = false;
   String? _error;
 
   @override
@@ -87,6 +96,21 @@ class _MenuAdminScreenState extends State<MenuAdminScreen> {
     );
   }
 
+  /// The palette index of each active item as the waiter view shows it, from
+  /// the categories in display order with their active items in display order
+  /// (design D7). With [automatic], chosen colours are ignored.
+  Map<int, int> _fillIndexes({bool automatic = false}) => fillIndexes([
+    for (final c in _categories!)
+      for (final i in _items)
+        if (i.categoryId == c.id && i.active)
+          (id: i.id, fillColor: automatic ? null : i.fillColor),
+  ]);
+
+  /// The fill shown for an item without image: as in the waiter view, or the
+  /// chosen colour of an inactive item; null = neutral.
+  int? _effectiveFill(AdminItem item, Map<int, int> fills) =>
+      fills[item.id] ?? validFillColor(item.fillColor);
+
   Future<void> _editItem([AdminItem? item]) async {
     final saved = await showDialog<bool>(
       context: context,
@@ -98,6 +122,7 @@ class _MenuAdminScreenState extends State<MenuAdminScreen> {
         pickImage: widget.pickImage,
         terms: widget.terms,
         vatEnabled: widget.vatEnabled,
+        automaticFill: item == null ? null : _fillIndexes(automatic: true)[item.id],
       ),
     );
     if (saved == true) await _load();
@@ -169,6 +194,7 @@ class _MenuAdminScreenState extends State<MenuAdminScreen> {
           description: item.description ?? '',
           active: false,
           durationMin: item.durationMin,
+          fillColor: item.fillColor,
         ),
       );
     } on ApiError catch (e) {
@@ -182,134 +208,177 @@ class _MenuAdminScreenState extends State<MenuAdminScreen> {
     final categories = _categories;
     if (categories == null) return const Center(child: CircularProgressIndicator());
 
-    final items = _items.where((i) => i.categoryId == _selectedId).toList();
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        SizedBox(
-          width: 280,
+    // Measures the space next to the shell's navigation (change
+    // mobile-menu-admin-tile-colors, design D1).
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (constraints.maxWidth >= menuAdminWideBreakpoint) {
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SizedBox(width: 280, child: _categoryList(categories)),
+              const VerticalDivider(width: 1),
+              Expanded(child: _itemList()),
+            ],
+          );
+        }
+        final selected = categories.where((c) => c.id == _selectedId).firstOrNull;
+        if (!_showItems || selected == null) return _categoryList(categories);
+        return PopScope(
+          canPop: false,
+          onPopInvokedWithResult: (didPop, _) {
+            if (!didPop) setState(() => _showItems = false);
+          },
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               ListTile(
-                title: Text('Categories', style: Theme.of(context).textTheme.titleMedium),
-                trailing: IconButton(
-                  key: const Key('category-add'),
-                  tooltip: 'Add category',
-                  icon: const Icon(Icons.add),
-                  onPressed: () => _editCategory(),
+                leading: IconButton(
+                  key: const Key('menu-admin-back'),
+                  tooltip: 'Categories',
+                  icon: const Icon(Icons.arrow_back),
+                  onPressed: () => setState(() => _showItems = false),
                 ),
+                title: Text(selected.name, style: Theme.of(context).textTheme.titleMedium),
               ),
-              Expanded(
-                child: ReorderableListView(
-                  buildDefaultDragHandles: false,
-                  onReorderItem: (from, to) {
-                    final ids = [for (final c in categories) c.id];
-                    final moved = ids.removeAt(from);
-                    ids.insert(to, moved);
-                    _run(() => widget.api.reorderCategories(ids));
-                  },
-                  children: [
-                    for (final (i, c) in categories.indexed)
-                      ListTile(
-                        key: Key('category-${c.id}'),
-                        selected: c.id == _selectedId,
-                        leading: ReorderableDragStartListener(
-                          index: i,
-                          child: const Icon(Icons.drag_indicator),
-                        ),
-                        title: Text(c.name),
-                        onTap: () => setState(() => _selectedId = c.id),
-                        trailing: PopupMenuButton<String>(
-                          onSelected: (action) => action == 'rename'
-                              ? _editCategory(c)
-                              : _run(() => widget.api.deleteCategory(c.id)),
-                          itemBuilder: (_) => const [
-                            PopupMenuItem(value: 'rename', child: Text('Rename')),
-                            PopupMenuItem(value: 'delete', child: Text('Delete')),
-                          ],
-                        ),
-                      ),
-                  ],
+              const Divider(height: 1),
+              Expanded(child: _itemList()),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _categoryList(List<AdminCategory> categories) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ListTile(
+          title: Text('Categories', style: Theme.of(context).textTheme.titleMedium),
+          trailing: IconButton(
+            key: const Key('category-add'),
+            tooltip: 'Add category',
+            icon: const Icon(Icons.add),
+            onPressed: () => _editCategory(),
+          ),
+        ),
+        Expanded(
+          child: ReorderableListView(
+            buildDefaultDragHandles: false,
+            onReorderItem: (from, to) {
+              final ids = [for (final c in categories) c.id];
+              final moved = ids.removeAt(from);
+              ids.insert(to, moved);
+              _run(() => widget.api.reorderCategories(ids));
+            },
+            children: [
+              for (final (i, c) in categories.indexed)
+                ListTile(
+                  key: Key('category-${c.id}'),
+                  selected: c.id == _selectedId,
+                  leading: ReorderableDragStartListener(
+                    index: i,
+                    child: const Icon(Icons.drag_indicator),
+                  ),
+                  title: Text(c.name),
+                  onTap: () => setState(() {
+                    _selectedId = c.id;
+                    _showItems = true;
+                  }),
+                  trailing: PopupMenuButton<String>(
+                    onSelected: (action) => action == 'rename'
+                        ? _editCategory(c)
+                        : _run(() => widget.api.deleteCategory(c.id)),
+                    itemBuilder: (_) => const [
+                      PopupMenuItem(value: 'rename', child: Text('Rename')),
+                      PopupMenuItem(value: 'delete', child: Text('Delete')),
+                    ],
+                  ),
                 ),
-              ),
             ],
           ),
         ),
-        const VerticalDivider(width: 1),
-        Expanded(
-          child: _selectedId == null
-              ? const Center(child: Text('Add a category to start.'))
-              : Scaffold(
-                  floatingActionButton: FloatingActionButton.extended(
-                    key: const Key('item-add'),
-                    onPressed: () => _editItem(),
-                    icon: const Icon(Icons.add),
-                    label: Text('Add ${widget.terms.item.toLowerCase()}'),
-                  ),
-                  body: items.isEmpty
-                      ? const Center(child: Text('No items in this category yet.'))
-                      : ReorderableListView(
-                          buildDefaultDragHandles: false,
-                          padding: const EdgeInsets.only(bottom: 88),
-                          onReorderItem: (from, to) {
-                            final ids = [for (final i in items) i.id];
-                            final moved = ids.removeAt(from);
-                            ids.insert(to, moved);
-                            _run(() => widget.api.reorderItems(_selectedId!, ids));
-                          },
-                          children: [
-                            for (final (index, item) in items.indexed)
-                              ListTile(
-                                key: Key('item-${item.id}'),
-                                leading: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    ReorderableDragStartListener(
-                                      index: index,
-                                      child: const Icon(Icons.drag_indicator),
-                                    ),
-                                    const SizedBox(width: 8),
-                                    _Thumbnail(item: item, url: widget.api.imageUrl),
-                                  ],
-                                ),
-                                title: Text(
-                                  item.name,
-                                  style: item.active
-                                      ? null
-                                      : const TextStyle(decoration: TextDecoration.lineThrough),
-                                ),
-                                subtitle: Text(
-                                  'CHF ${item.price}${item.active ? '' : ' · inactive'}',
-                                ),
-                                trailing: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    PopupMenuButton<String>(
-                                      key: Key('item-menu-${item.id}'),
-                                      onSelected: (_) => _deleteItem(item),
-                                      itemBuilder: (_) => const [
-                                        PopupMenuItem(value: 'delete', child: Text('Delete')),
-                                      ],
-                                    ),
-                                  ],
-                                ),
-                                onTap: () => _editItem(item),
-                              ),
+      ],
+    );
+  }
+
+  Widget _itemList() {
+    if (_selectedId == null) return const Center(child: Text('Add a category to start.'));
+    final items = _items.where((i) => i.categoryId == _selectedId).toList();
+    final fills = _fillIndexes();
+    return Scaffold(
+      floatingActionButton: FloatingActionButton.extended(
+        key: const Key('item-add'),
+        onPressed: () => _editItem(),
+        icon: const Icon(Icons.add),
+        label: Text('Add ${widget.terms.item.toLowerCase()}'),
+      ),
+      body: items.isEmpty
+          ? const Center(child: Text('No items in this category yet.'))
+          : ReorderableListView(
+              buildDefaultDragHandles: false,
+              padding: const EdgeInsets.only(bottom: 88),
+              onReorderItem: (from, to) {
+                final ids = [for (final i in items) i.id];
+                final moved = ids.removeAt(from);
+                ids.insert(to, moved);
+                _run(() => widget.api.reorderItems(_selectedId!, ids));
+              },
+              children: [
+                for (final (index, item) in items.indexed)
+                  ListTile(
+                    key: Key('item-${item.id}'),
+                    leading: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        ReorderableDragStartListener(
+                          index: index,
+                          child: const Icon(Icons.drag_indicator),
+                        ),
+                        const SizedBox(width: 8),
+                        _Thumbnail(
+                          item: item,
+                          url: widget.api.imageUrl,
+                          fill: _effectiveFill(item, fills),
+                        ),
+                      ],
+                    ),
+                    title: Text(
+                      item.name,
+                      style: item.active
+                          ? null
+                          : const TextStyle(decoration: TextDecoration.lineThrough),
+                    ),
+                    subtitle: Text('CHF ${item.price}${item.active ? '' : ' · inactive'}'),
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        PopupMenuButton<String>(
+                          key: Key('item-menu-${item.id}'),
+                          onSelected: (_) => _deleteItem(item),
+                          itemBuilder: (_) => const [
+                            PopupMenuItem(value: 'delete', child: Text('Delete')),
                           ],
                         ),
-                ),
-        ),
-      ],
+                      ],
+                    ),
+                    onTap: () => _editItem(item),
+                  ),
+              ],
+            ),
     );
   }
 }
 
 class _Thumbnail extends StatelessWidget {
-  const _Thumbnail({required this.item, required this.url});
+  const _Thumbnail({required this.item, required this.url, this.fill});
 
   final AdminItem item;
   final String Function(String) url;
+
+  /// Index into [itemFillColors] shown without image; null = neutral.
+  final int? fill;
 
   @override
   Widget build(BuildContext context) {
@@ -319,8 +388,14 @@ class _Thumbnail extends StatelessWidget {
         dimension: 48,
         child: item.imageUrl == null
             ? ColoredBox(
-                color: Theme.of(context).colorScheme.surfaceContainerHighest,
-                child: Icon(Icons.image_outlined, color: Theme.of(context).colorScheme.onSurfaceVariant),
+                key: Key('thumb-fill-${item.id}'),
+                color: fill == null
+                    ? Theme.of(context).colorScheme.surfaceContainerHighest
+                    : itemFillColors[fill!],
+                child: Icon(
+                  Icons.image_outlined,
+                  color: fill == null ? Theme.of(context).colorScheme.onSurfaceVariant : itemTextColor,
+                ),
               )
             : Image.network(
                 url(item.imageUrl!),
@@ -380,6 +455,7 @@ class ItemDialog extends StatefulWidget {
     this.item,
     this.terms = Terms.standard,
     this.vatEnabled = false,
+    this.automaticFill,
   });
 
   final MenuAdminApi api;
@@ -389,6 +465,10 @@ class ItemDialog extends StatefulWidget {
   final ImagePicker pickImage;
   final Terms terms;
   final bool vatEnabled;
+
+  /// The item's colour by position for "Automatic"; null for new or inactive
+  /// items, which have no position in the waiter view (design D5, D7).
+  final int? automaticFill;
 
   @override
   State<ItemDialog> createState() => _ItemDialogState();
@@ -403,6 +483,10 @@ class _ItemDialogState extends State<ItemDialog> {
   late bool _active = widget.item?.active ?? true;
   late final _duration = TextEditingController(text: widget.item?.durationMin?.toString());
   late String _vatRate = widget.item?.vatRate ?? '8.1';
+
+  /// Index into [itemFillColors]; null = automatic. Out-of-range values from a
+  /// newer server are shown as automatic.
+  late int? _fillColor = validFillColor(widget.item?.fillColor);
 
   /// The saved item, set after the first successful save so a failed image
   /// upload can be retried without creating the item twice.
@@ -448,6 +532,7 @@ class _ItemDialogState extends State<ItemDialog> {
       active: _active,
       durationMin: int.tryParse(_duration.text.trim()),
       vatRate: widget.vatEnabled ? _vatRate : null,
+      fillColor: _fillColor,
     );
     try {
       _saved = _saved == null
@@ -487,11 +572,18 @@ class _ItemDialogState extends State<ItemDialog> {
         errorBuilder: (_, _, _) => const Icon(Icons.broken_image),
       );
     } else {
+      // The compact tile's colour: chosen, or automatic by position.
       final colors = Theme.of(context).colorScheme;
+      final index = _fillColor ?? widget.automaticFill;
+      final fill = index == null ? null : itemFillColors[index];
       image = ColoredBox(
         key: const Key('image-placeholder'),
-        color: colors.surfaceContainerHighest,
-        child: Icon(Icons.image_outlined, size: 40, color: colors.onSurfaceVariant),
+        color: fill ?? colors.surfaceContainerHighest,
+        child: Icon(
+          Icons.image_outlined,
+          size: 40,
+          color: fill == null ? colors.onSurfaceVariant : itemTextColor,
+        ),
       );
     }
     final hasImage = _newImage != null || (!_removeImage && _saved?.imageUrl != null);
@@ -529,6 +621,19 @@ class _ItemDialogState extends State<ItemDialog> {
                   _fieldErrors['file']!,
                   style: TextStyle(color: Theme.of(context).colorScheme.error),
                 ),
+              const SizedBox(height: 8),
+              Text('Tile colour without image', style: Theme.of(context).textTheme.bodySmall),
+              const SizedBox(height: 4),
+              _FillColorPicker(
+                selected: _fillColor,
+                automatic: widget.automaticFill,
+                onChanged: _busy ? null : (i) => setState(() => _fillColor = i),
+              ),
+              if (_fieldErrors['fillColor'] != null)
+                Text(
+                  _fieldErrors['fillColor']!,
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                ),
             ],
           ),
         ),
@@ -539,14 +644,19 @@ class _ItemDialogState extends State<ItemDialog> {
   @override
   Widget build(BuildContext context) {
     final error = Theme.of(context).colorScheme.error;
+    // Phones: use nearly the full width (change mobile-menu-admin-tile-colors, design D2).
+    final narrow = MediaQuery.sizeOf(context).width < menuAdminWideBreakpoint;
     return AlertDialog(
+      insetPadding: narrow
+          ? const EdgeInsets.symmetric(horizontal: 12, vertical: 24)
+          : const EdgeInsets.symmetric(horizontal: 40, vertical: 24),
       title: Text(
         widget.item == null
             ? 'Add ${widget.terms.item.toLowerCase()}'
             : 'Edit ${widget.item!.name}',
       ),
-      content: SizedBox(
-        width: 420,
+      content: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 420),
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -648,3 +758,88 @@ class _ItemDialogState extends State<ItemDialog> {
     );
   }
 }
+
+/// "Automatic" plus the palette of compact tile fills (design D5).
+class _FillColorPicker extends StatelessWidget {
+  const _FillColorPicker({required this.selected, required this.onChanged, this.automatic});
+
+  final int? selected;
+
+  /// The automatic colour, shown as the fill of the "Automatic" circle.
+  final int? automatic;
+  final ValueChanged<int?>? onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    Widget circle({
+      required Key key,
+      required String label,
+      required int? value,
+      required Color fill,
+      Widget? child,
+    }) {
+      final isSelected = selected == value;
+      return Tooltip(
+        message: label,
+        child: Semantics(
+          label: label,
+          selected: isSelected,
+          button: true,
+          child: InkResponse(
+            key: key,
+            radius: 18,
+            onTap: onChanged == null ? null : () => onChanged!(value),
+            child: Container(
+              width: 28,
+              height: 28,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: fill,
+                shape: BoxShape.circle,
+                border: Border.all(
+                  color: isSelected ? colors.primary : colors.outline,
+                  width: isSelected ? 3 : 1,
+                ),
+              ),
+              child: child,
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Wrap(
+      spacing: 6,
+      runSpacing: 6,
+      children: [
+        circle(
+          key: const Key('item-color-auto'),
+          label: 'Automatic',
+          value: null,
+          fill: automatic == null ? colors.surface : itemFillColors[automatic!],
+          child: Icon(
+            selected == null ? Icons.check : Icons.auto_awesome,
+            size: 16,
+            color: automatic != null
+                ? itemTextColor
+                : selected == null
+                ? colors.primary
+                : colors.onSurfaceVariant,
+          ),
+        ),
+        for (final (i, fill) in itemFillColors.indexed)
+          circle(
+            key: Key('item-color-$i'),
+            label: 'Colour ${i + 1}',
+            value: i,
+            fill: fill,
+            child: selected == i ? const Icon(Icons.check, size: 16, color: itemTextColor) : null,
+          ),
+      ],
+    );
+  }
+}
+
+/// [i] if it is an index into [itemFillColors], else null (automatic).
+int? validFillColor(int? i) => i != null && i >= 0 && i < itemFillColors.length ? i : null;

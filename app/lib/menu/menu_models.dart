@@ -7,6 +7,7 @@ class MenuItemData {
     this.description,
     this.imageUrl,
     this.durationMin,
+    this.fillColor,
   });
 
   factory MenuItemData.fromJson(Map<String, dynamic> json) => MenuItemData(
@@ -16,6 +17,7 @@ class MenuItemData {
     description: json['description'] as String?,
     imageUrl: json['imageUrl'] as String?,
     durationMin: json['durationMin'] as int?,
+    fillColor: json['fillColor'] as int?,
   );
 
   final int id;
@@ -28,6 +30,9 @@ class MenuItemData {
 
   /// Optional for any item, e.g. how long a treatment takes.
   final int? durationMin;
+
+  /// Index into `itemFillColors` chosen by an admin; null = automatic.
+  final int? fillColor;
 }
 
 class MenuCategoryData {

@@ -20,6 +20,18 @@ class MenuSchemaTest extends IntegrationTest {
 	}
 
 	@Test
+	void itemFillColorIsANullableColumn() {
+		assertThat(jdbc.sql("""
+				SELECT data_type || ':' || is_nullable FROM information_schema.columns
+				WHERE table_name = 'menu_item' AND column_name = 'fill_color'""").query(String.class).single())
+			.isEqualTo("smallint:YES");
+		long cat = category("Beer");
+		item(cat, "Lager", 600);
+		assertThat(jdbc.sql("SELECT fill_color FROM menu_item WHERE name = 'Lager'").query(Integer.class).optional())
+			.isEmpty();
+	}
+
+	@Test
 	void orderLinesKeepNoType() {
 		assertThat(columns("order_line")).contains("name_snapshot", "category_snapshot")
 			.doesNotContain("type_snapshot");

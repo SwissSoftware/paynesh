@@ -90,6 +90,20 @@ class WaiterMenuTest extends MenuTestSupport {
 	}
 
 	@Test
+	void menuReturnsTheChosenFillColor() throws Exception {
+		long lager = createItem(drinks, "Lager", "6.00");
+		mvc.perform(put("/admin/items/" + lager).header(HttpHeaders.AUTHORIZATION, bearer(admin))
+			.contentType(MediaType.APPLICATION_JSON)
+			.content(json("categoryId", drinks, "name", "Lager", "price", "6.00", "fillColor", 4)))
+			.andExpect(status().isOk());
+
+		mvc.perform(get("/menu").header(HttpHeaders.AUTHORIZATION, bearer(waiter)))
+			.andExpect(jsonPath("$.categories[0].items[2].name").value("Lager"))
+			.andExpect(jsonPath("$.categories[0].items[2].fillColor").value(4))
+			.andExpect(jsonPath("$.categories[0].items[0].fillColor").doesNotExist());
+	}
+
+	@Test
 	void menuRequiresLogin() throws Exception {
 		mvc.perform(get("/menu")).andExpect(status().isUnauthorized());
 	}

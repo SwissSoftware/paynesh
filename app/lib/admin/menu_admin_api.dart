@@ -23,6 +23,7 @@ class AdminItem {
     this.imageUrl,
     this.durationMin,
     this.vatRate = '8.1',
+    this.fillColor,
   });
 
   factory AdminItem.fromJson(Map<String, dynamic> json) => AdminItem(
@@ -35,6 +36,7 @@ class AdminItem {
         imageUrl: json['imageUrl'] as String?,
         durationMin: json['durationMin'] as int?,
         vatRate: json['vatRate'] as String? ?? '8.1',
+        fillColor: json['fillColor'] as int?,
       );
 
   final int id;
@@ -50,6 +52,9 @@ class AdminItem {
 
   /// Percentage such as "8.1"; only shown while VAT is turned on.
   final String vatRate;
+
+  /// Index into `itemFillColors`; null = automatic by position.
+  final int? fillColor;
 }
 
 /// The VAT rates an item can have (spec menu-catalog, "VAT rate per item").
@@ -64,6 +69,7 @@ class ItemInput {
     required this.active,
     this.durationMin,
     this.vatRate,
+    this.fillColor,
   });
 
   final int categoryId;
@@ -76,6 +82,10 @@ class ItemInput {
   /// Null keeps the current rate (8.1 % for a new item).
   final String? vatRate;
 
+  /// Index into `itemFillColors`; null = automatic. Always sent, so null resets
+  /// the colour (change mobile-menu-admin-tile-colors, design D4).
+  final int? fillColor;
+
   Map<String, dynamic> toJson() => {
         'categoryId': categoryId,
         'name': name,
@@ -84,6 +94,7 @@ class ItemInput {
         'active': active,
         'durationMin': ?durationMin,
         'vatRate': ?vatRate,
+        'fillColor': fillColor,
       };
 }
 

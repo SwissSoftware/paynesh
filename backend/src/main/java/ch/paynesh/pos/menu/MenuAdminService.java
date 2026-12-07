@@ -18,6 +18,12 @@ import ch.paynesh.pos.common.VatRates;
 @Service
 public class MenuAdminService {
 
+	/**
+	 * Number of tile fill colours; fillColor is an index below it. Append only, matches itemFillColors in the app
+	 * (change mobile-menu-admin-tile-colors, design D3).
+	 */
+	static final int FILL_COLOR_COUNT = 10;
+
 	private final MenuRepository menu;
 
 	private final ImageStore images;
@@ -84,17 +90,19 @@ public class MenuAdminService {
 
 	/**
 	 * {@code vatRate} is a percentage such as "8.1"; null keeps the current rate (8.1 % for new items), because the
-	 * apps only show it while VAT is on (spec menu-catalog, "VAT rate per item").
+	 * apps only show it while VAT is on (spec menu-catalog, "VAT rate per item"). {@code fillColor} is an index into
+	 * the tile palette; null means automatic.
 	 */
 	public record ItemInput(long categoryId, String name, String price, String description,
-			boolean active, Integer durationMin, String vatRate) {
+			boolean active, Integer durationMin, String vatRate, Integer fillColor) {
 	}
 
 	@Transactional
 	public MenuItem createItem(ItemInput in) {
 		category(in.categoryId(), "categoryId");
 		long id = menu.insertItem(in.categoryId(), in.name().trim(), price(in.price()),
-				blankToNull(in.description()), in.active(), duration(in), vatRate(in.vatRate(), VatRates.STANDARD));
+				blankToNull(in.description()), in.active(), duration(in), vatRate(in.vatRate(), VatRates.STANDARD),
+				fillColor(in.fillColor()));
 		return item(id);
 	}
 
@@ -104,7 +112,7 @@ public class MenuAdminService {
 		category(in.categoryId(), "categoryId");
 		menu.updateItem(id, in.categoryId(), in.name().trim(), price(in.price()),
 				blankToNull(in.description()), in.active(), duration(in),
-				vatRate(in.vatRate(), current.vatRatePermille()));
+				vatRate(in.vatRate(), current.vatRatePermille()), fillColor(in.fillColor()));
 		if (current.categoryId() != in.categoryId()) {
 			menu.moveItemToEnd(id, in.categoryId());
 		}
@@ -224,6 +232,14 @@ public class MenuAdminService {
 			throw ApiException.validation("durationMin", "Duration must be between 5 and 600 minutes");
 		}
 		return minutes;
+	}
+
+	private static Integer fillColor(Integer value) {
+		if (value != null && (value < 0 || value >= FILL_COLOR_COUNT)) {
+			throw ApiException.validation("fillColor",
+					"Fill colour must be between 0 and " + (FILL_COLOR_COUNT - 1) + ", or empty for automatic");
+		}
+		return value;
 	}
 
 	private static int vatRate(String value, int fallback) {
