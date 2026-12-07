@@ -1,12 +1,20 @@
 # Printing
 
-Production tickets go to two Epson TM-m30III printers: the **kitchen** printer gets food lines, the **bar** printer
-gets drink lines. The backend prints over Epson ePOS-Print (XML over HTTP) in the restaurant LAN, so the server
-running the backend must reach both printers' IP addresses (design D2, D3).
+Production tickets go to receipt printers: e.g. the **kitchen** printer gets food lines, the **bar** printer gets
+drink lines. Each printer has one of three **connections** (change `add-escpos-printers`):
 
-This describes the **on-site** setup. A hosted installation ([cloud-operations.md](cloud-operations.md)) does not
-send tickets to printers, test them, or search for them: tickets stay queued for a device in the restaurant, and the
-Printers screen says "Printing needs a device in the restaurant".
+| Connection | Printers | How tickets get there |
+|---|---|---|
+| **Epson ePOS-Print** | Epson TM-m30III and other Epson printers with ePOS-Print | The server sends them over HTTP in the restaurant LAN (design D2, D3); see *Printer setup* below |
+| **ESC/POS in the network** | Network receipt printers that accept raw data on port 9100, e.g. Custom TD80 with LAN | The server sends ESC/POS over TCP; see [ESC/POS network printers](#escpos-network-printers) |
+| **USB on a device** | ESC/POS printers plugged into a PC, Mac, or Android tablet by USB | The device's **Print bridge** screen fetches the tickets from the server; see [USB printers](#usb-printers-and-the-print-bridge) |
+
+For the first two, the server running the backend must reach the printers' IP addresses. Printers set up before
+connections existed are Epson ePOS-Print printers.
+
+A hosted installation ([cloud-operations.md](cloud-operations.md)) does not send tickets to network printers, test
+them, or search for them: their tickets stay queued, and the Printers screen says "Printing needs a device in the
+restaurant". **USB printers work on hosted installations too**, because their print bridge fetches the tickets.
 
 ## Printer setup
 
@@ -43,7 +51,8 @@ Do this once per printer, e.g. after unpacking or after a factory reset.
 As admin, open **Printers**:
 
 1. **Find printers in the network** (optional) searches the network of the device you use, or the network you enter
-   (its first three numbers, e.g. `192.168.1`), for Epson printers. When you use the app on the server machine
+   (its first three numbers, e.g. `192.168.1`), for Epson printers and ESC/POS printers on port 9100 (listed as
+   *ESC/POS ready (port 9100)*, see [ESC/POS network printers](#escpos-network-printers)). When you use the app on the server machine
    itself (e.g. `localhost`, or a phone connected with `adb reverse`), it searches the server's own network; if the
    server is in several networks, tap the one to search. Enter a full address (e.g. `192.168.1.107`) to check only
    that printer. The search takes a few seconds (at most 15) and prints nothing; printers that answer only on a
@@ -73,6 +82,77 @@ Each type is printed by at most one active printer. To swap a printer, deactivat
 new one. While no printer is active for a type, those tickets fail at once with "no printer configured"; the order is
 still saved and the ticket can be reprinted once a printer is set up. A red banner on the Printers screen shows a
 missing type.
+
+**Paper width:** each printer has a paper width, **80 mm** (48 characters per line, the default) or **58 mm** (32
+characters). Tickets, receipts, the VAT table, and the logo follow it; long lines wrap. Set it in the printer form.
+
+## ESC/POS network printers
+
+For network printers without ePOS-Print that print raw ESC/POS data on TCP port 9100 (most LAN receipt printers):
+
+1. Give the printer a fixed address as in *Printer setup*, step 2; its status sheet (usually printed by holding
+   *Feed* while switching it on) shows the IP address.
+2. **Find printers in the network** lists it as *ESC/POS ready (port 9100)*; **Add** opens the form with connection
+   **ESC/POS in the network**, the address, and port 9100. Or add it by hand: choose the connection, enter the address
+   and, if it is not 9100, the port.
+3. Choose the paper width and press **Test print**.
+
+The server asks the printer for its status before every ticket (`DLE EOT`): offline, paper end, or cover open sends
+nothing and the ticket **waits** as with Epson printers; paper end while the ticket was being sent makes it
+**unclear** ("paper end while printing"). A printer that does not answer status requests still prints; then the
+server only knows whether the data arrived. Setting: `pos.printing.escpos-status-timeout` (default `1s`).
+
+**Characters:** tickets use code page 850 (`FS .`, `ESC t 2`), so ä, ö, ü, é, è, à, ç print correctly. The
+printers tested have no code page with both € and umlauts, so **€ prints as "EUR"**. Other characters that the code
+page lacks (e.g. emoji, arrows) print as `?`.
+
+## USB printers and the print bridge
+
+A USB printer is plugged into a device that runs the paynesh app: a PC or Mac with **Chrome or Edge** (WebUSB), or
+the **Android app** on a tablet with USB host (OTG adapter). Safari, Firefox, and iPhone/iPad cannot use USB printers;
+there the Printers screen says so. While the device shows the **Print bridge** screen, it asks the server every 2
+seconds for the printer's next ticket and prints it, so orders from every phone print there.
+
+**Pair the printer** (as admin, on the device the printer is plugged into):
+
+1. Open **Printers**. The section **USB printers on this device** lists the USB printers this device may use. In
+   Chrome or Edge, press **USB printer on this device** the first time and choose the printer in the browser's
+   window; on Android, allow the app to use the printer when asked.
+2. Press **Add** next to the printer. The form opens with connection **USB on a device**; enter the name, choose
+   what it prints and the paper width, and save. The printer is now **paired with this device**: only this device
+   (this browser, or this app) prints its tickets.
+3. Press **Open print bridge**, or on the login screen **Print bridge** (no PIN needed on a paired device).
+4. Press **Test print** (from any device). The bridge prints the test ticket; the result shows within 30 seconds.
+
+**Keep the Print bridge screen open and visible.** Tickets print only while it is open. Browsers slow down hidden
+tabs, so the screen warns after it was in the background: give it a browser window of its own (e.g. a kiosk or app
+window opened at `https://<address>/#/bridge`) and do not minimize it. The screen keeps the display awake. After a
+restart, open the paynesh address and **Print bridge** again.
+
+The screen shows each paired printer with its status, the number of waiting tickets, and the last result. When the
+server is unreachable it keeps trying. Tickets follow the same rules as for network printers (one at a time, oldest
+first, waiting while offline, never printed twice by themselves):
+
+- Not sent (printer not connected, paper end, cover open): the ticket **waits** and prints once the printer is ready.
+- USB cable pulled or paper end while sending: **unclear**, check the pile.
+- The Print bridge screen closed after it took a ticket: after 60 seconds the ticket becomes **unclear** ("print
+  bridge stopped while printing").
+- No bridge has asked for 15 seconds: the printer is **offline: print bridge not connected** for admins and stations.
+
+**Pair again** (in the printer's form, on the new device) moves the printer to another device, e.g. a new tablet;
+the old device stops printing it and its Print bridge screen says the printer was removed. Deleting the printer does
+the same. Pairing never needs to be repeated after a restart.
+
+**Computer notes:**
+
+- **Windows:** Chrome can use a USB printer only if Windows has not given it to a printer driver. If the printer is
+  not listed or cannot be opened, install the WinUSB driver for it with [Zadig](https://zadig.akeo.ie/) (choose the
+  printer, driver *WinUSB*, *Replace Driver*) and plug it in again. Printing from other Windows programs to that
+  printer then no longer works.
+- **macOS:** if the printer was added under *System Settings → Printers & Scanners* (a CUPS queue), macOS may hold
+  it. Remove it there, then plug the printer in again.
+- **Android:** USB printers need a tablet or phone with USB host (most tablets; an OTG adapter for USB-C/micro-USB).
+  Keep the app in the foreground on the Print bridge screen.
 
 ## Deactivating or deleting a printer
 
@@ -188,6 +268,13 @@ receipt, or ticket is printed without it and the server logs a warning.
 | failed: printer was deleted | The printer's waiting tickets were discarded when it was deleted | The ticket cannot be reprinted; pass the order on by hand. Redirect instead of discarding to keep tickets printing |
 | failed: device ID not found on the printer | Device ID in the app does not match the printer | Correct the device ID (step 6), then reprint |
 | failed: ePOS-Print is not enabled on the printer | The printer answered 404 | Enable ePOS-Print (step 5), then reprint |
+| unclear: paper end while printing ... | An ESC/POS or USB printer ran out of paper while the ticket was being sent | Insert paper, check the pile, reprint only if the ticket is missing |
+| offline: print bridge not connected | No device has shown the Print bridge screen for this USB printer in the last 15 seconds; its tickets wait | Open **Print bridge** on the device the printer is plugged into and keep it visible. Waiting tickets then print by themselves |
+| offline: USB printer not connected | The bridge runs, but the printer is not plugged in, switched off, or held by another program | Check power and the USB cable; see the computer notes under *USB printers* |
+| unclear: print bridge stopped while printing ... | The Print bridge screen was closed or lost the connection after it took the ticket | Check the pile; reprint only if the ticket is missing |
+| unclear: USB connection lost while printing ... | The USB cable was pulled or the printer switched off while the ticket was sent | Check the pile; reprint only if the ticket is missing |
+| Test print: no answer from print bridge | The bridge took the test ticket but did not report within 25 seconds | Check the Print bridge screen and the printer, then try again |
+| Print bridge: "This printer was deleted or paired with another device" | The printer was deleted, or paired with another device | Press **Remove from this device**; pair again if this device should print it |
 
 ### Printer not found
 
@@ -224,3 +311,8 @@ ticket text needs a different code page or transliteration (design D3, Risks).
 | Paper end | open | |
 | Cover open | open | |
 | Photos of the test tickets | open | |
+
+**Custom TD80 (ESC/POS, change `add-escpos-printers`), 2026-12-07:** with code page 858 (`ESC t 19`) umlauts printed
+wrong. A scan of the code pages showed that after `FS .` (leave Chinese/Kanji mode) PC850 (`ESC t 2`) and PC437 print
+ä, ö, ü, é correctly, and that no page tested prints both € and umlauts. Tickets therefore use PC850 and print € as
+"EUR"; the retest printed all characters correctly.

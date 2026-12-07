@@ -40,9 +40,23 @@ public class FakeDiscoveryTargets extends DiscoveryTargets {
 		return true;
 	}
 
+	private final Map<String, Integer> escposPorts = new ConcurrentHashMap<>();
+
+	/** Points the port-9100 probe of {@code host} at a fake ESC/POS printer on localhost {@code port}. */
+	public void escpos(String host, int port) {
+		escposPorts.put(host, port);
+	}
+
+	/** Unmapped hosts get a closed port on localhost, never the LAN. */
+	@Override
+	public java.net.InetSocketAddress escposAddress(String host) {
+		return java.net.InetSocketAddress.createUnresolved("127.0.0.1", escposPorts.getOrDefault(host, 1));
+	}
+
 	public void reset() {
 		hosts.clear();
 		searched.clear();
+		escposPorts.clear();
 	}
 
 }

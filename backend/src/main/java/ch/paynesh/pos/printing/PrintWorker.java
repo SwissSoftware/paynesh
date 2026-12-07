@@ -35,7 +35,7 @@ public class PrintWorker {
 
 	private final PrinterRepository printers;
 
-	private final EposClient epos;
+	private final PrinterTransports transports;
 
 	private final Clock clock;
 
@@ -45,11 +45,11 @@ public class PrintWorker {
 
 	private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
 
-	public PrintWorker(PrintJobRepository jobs, PrinterRepository printers, EposClient epos, Clock clock,
+	public PrintWorker(PrintJobRepository jobs, PrinterRepository printers, PrinterTransports transports, Clock clock,
 			PrinterStatusMonitor monitor) {
 		this.jobs = jobs;
 		this.printers = printers;
-		this.epos = epos;
+		this.transports = transports;
 		this.clock = clock;
 		this.monitor = monitor;
 	}
@@ -66,7 +66,8 @@ public class PrintWorker {
 	 * printed (design D2).
 	 */
 	void recoverInterrupted() {
-		int count = jobs.markInterruptedUnclear(INTERRUPTED);
+		// Jobs a print bridge took less than the claim timeout ago may still be reported (add-escpos-printers, D5).
+		int count = jobs.markInterruptedUnclear(INTERRUPTED, clock.instant().minus(BridgeJobs.CLAIM_TIMEOUT));
 		if (count > 0) {
 			log.warn("{} ticket(s) were being printed when the system stopped; marked unclear", count);
 		}
@@ -125,25 +126,29 @@ public class PrintWorker {
 				jobs.failPending(job.id(), printerId, PrintJobs.NO_ACTIVE_PRINTER);
 				continue;
 			}
+			if (!printer.networked()) {
+				// A USB printer's jobs are taken by its print bridge (change add-escpos-printers, design D5).
+				return;
+			}
 			if (!jobs.startAttempt(job.id(), printerId, now)) {
 				// Redirected or discarded since it was read: not this printer's job any more (design D4).
 				return;
 			}
-			EposClient.Result result = epos.print(printer, Ticket.decode(job.content()));
+			PrintResult result = transports.of(printer).print(printer, Ticket.decode(job.content()));
 			Instant done = clock.instant();
 			monitor.reported(printerId, result);
 			switch (result) {
-				case EposClient.Result.Printed p -> jobs.markPrinted(job.id(), done);
-				case EposClient.Result.NotPrinted n -> {
+				case PrintResult.Printed p -> jobs.markPrinted(job.id(), done);
+				case PrintResult.NotPrinted n -> {
 					jobs.waitFor(job.id(), n.error(), done.plus(pause(job.attempts() + 1)));
 					return;
 				}
-				case EposClient.Result.Unclear u -> {
+				case PrintResult.Unclear u -> {
 					log.warn("Ticket {} for order {} on {} is unclear: {}", job.id(), job.orderId(), printer.name(),
 							u.error());
 					jobs.markUnclear(job.id(), u.error());
 				}
-				case EposClient.Result.Failed f -> {
+				case PrintResult.Failed f -> {
 					log.warn("Ticket {} for order {} failed on {}: {}", job.id(), job.orderId(), printer.name(),
 							f.error());
 					jobs.markFailed(job.id(), f.error());

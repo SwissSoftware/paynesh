@@ -204,4 +204,27 @@ class PrinterDiscoveryTest {
 			.endsWith("192.168.1.254");
 	}
 
+	/** Change add-escpos-printers, design D11. */
+	@Test
+	void escposAnswerOnPort9100IsFoundUnlessEposAnswers() throws Exception {
+		var targets = new ch.paynesh.pos.support.FakeDiscoveryTargets();
+		var withTargets = new PrinterDiscovery(targets, FAST);
+		try (var raw = new ch.paynesh.pos.support.FakeEscPosPrinter();
+				var silent = new ch.paynesh.pos.support.FakeEscPosPrinter()) {
+			silent.n1 = null;
+			FakeEposPrinter epson = printer();
+			targets.escpos("127.0.0.1:1", raw.port());
+			targets.escpos("127.0.0.1:2", silent.port());
+			targets.escpos(epson.address(), raw.port());
+			var pass = FAST.first();
+			var client = EposClient.httpClient(pass.connect());
+
+			assertThat(withTargets.probe("127.0.0.1:1", pass, client).state()).isEqualTo(State.ESCPOS_READY);
+			assertThat(withTargets.probe(epson.address(), pass, client).state()).isEqualTo(State.READY);
+			assertThat(withTargets.probe("127.0.0.1:2", pass, client).kind()).isEqualTo(Kind.REFUSED);
+			assertThat(withTargets.probe("127.0.0.1:3", pass, client).kind()).isEqualTo(Kind.REFUSED);
+			assertThat(raw.jobs).isEmpty();
+		}
+	}
+
 }

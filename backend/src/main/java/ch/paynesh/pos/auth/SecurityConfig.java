@@ -25,17 +25,20 @@ import jakarta.servlet.DispatcherType;
 import ch.paynesh.pos.common.IdempotencyFilter;
 import ch.paynesh.pos.common.IdempotencyRepository;
 import ch.paynesh.pos.common.Problems;
+import ch.paynesh.pos.printing.BridgeAuthenticationFilter;
+import ch.paynesh.pos.printing.BridgeTokens;
 
 /**
  * Central permission matrix (spec staff-access, "Role-based permissions"). Admins inherit every waiter permission
  * through the role hierarchy. Stations stand outside it: they only reach {@code /station/**} and their own session.
+ * Print bridges only reach {@code /bridge/**}, for their one printer.
  */
 @Configuration
 public class SecurityConfig {
 
 	@Bean
 	SecurityFilterChain securityFilterChain(HttpSecurity http, AuthService auth, IdempotencyRepository idempotencyKeys,
-			Clock clock) throws Exception {
+			BridgeTokens bridgeTokens, Clock clock) throws Exception {
 		http.csrf(csrf -> csrf.disable()) // bearer tokens, no cookies
 			.cors(Customizer.withDefaults())
 			.sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
@@ -43,6 +46,8 @@ public class SecurityConfig {
 			.formLogin(f -> f.disable())
 			.logout(l -> l.disable())
 			.addFilterBefore(new TokenAuthenticationFilter(auth), AnonymousAuthenticationFilter.class)
+			// Print bridges of USB printers (change add-escpos-printers, design D4).
+			.addFilterBefore(new BridgeAuthenticationFilter(bridgeTokens), AnonymousAuthenticationFilter.class)
 			// After authorization, so only permitted requests claim a key and keys are scoped per staff member.
 			.addFilterAfter(new IdempotencyFilter(idempotencyKeys, clock), AuthorizationFilter.class)
 			.authorizeHttpRequests(routes -> routes
@@ -54,9 +59,11 @@ public class SecurityConfig {
 				.requestMatchers(HttpMethod.HEAD, "/health", "/images/*", "/logos/*").permitAll()
 				.requestMatchers(HttpMethod.POST, "/auth/login").permitAll()
 				.requestMatchers("/v3/api-docs/**").permitAll()
-				.requestMatchers("/auth/**").authenticated()
-				.requestMatchers(HttpMethod.GET, "/settings").authenticated()
+				// Staff sessions only; a print bridge is authenticated too but may reach nothing but /bridge/**.
+				.requestMatchers("/auth/**").hasAnyRole("WAITER", "STATION")
+				.requestMatchers(HttpMethod.GET, "/settings").hasAnyRole("WAITER", "STATION")
 				.requestMatchers("/station/**").hasRole("STATION")
+				.requestMatchers("/bridge/**").hasRole(BridgeAuthenticationFilter.ROLE)
 				.requestMatchers("/admin/**", "/exports/**").hasRole("ADMIN")
 				.anyRequest().hasRole("WAITER"))
 			.exceptionHandling(e -> e

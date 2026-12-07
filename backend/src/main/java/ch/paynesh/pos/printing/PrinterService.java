@@ -24,7 +24,7 @@ public class PrinterService {
 
 	private final PrinterRepository printers;
 
-	private final EposClient epos;
+	private final PrinterTransports transports;
 
 	private final TicketRenderer renderer;
 
@@ -32,20 +32,37 @@ public class PrinterService {
 
 	private final SettingsService settings;
 
-	public PrinterService(PrinterRepository printers, EposClient epos, TicketRenderer renderer,
-			PrintJobRepository jobs, SettingsService settings) {
+	private final EscPosEncoder escpos;
+
+	private final BridgeTestPrints bridgeTests;
+
+	public PrinterService(PrinterRepository printers, PrinterTransports transports, TicketRenderer renderer,
+			PrintJobRepository jobs, SettingsService settings, EscPosEncoder escpos, BridgeTestPrints bridgeTests) {
+		this.escpos = escpos;
+		this.bridgeTests = bridgeTests;
 		this.printers = printers;
-		this.epos = epos;
+		this.transports = transports;
 		this.renderer = renderer;
 		this.jobs = jobs;
 		this.settings = settings;
 	}
 
+	/**
+	 * A printer as an admin configures it. {@code connection}, {@code port}, and {@code paperWidth} may be null: new
+	 * printers then are Epson ePOS-Print printers on 80 mm paper (ESC/POS on port 9100), and an edit keeps the saved
+	 * values, so apps that do not know them yet do not change them (change add-escpos-printers, migration plan).
+	 */
 	public record PrinterInput(String name, String address, String deviceId, boolean printsTickets,
-			boolean printsReceipts, List<Long> categoryIds, boolean active) {
+			boolean printsReceipts, List<Long> categoryIds, boolean active, Printer.Connection connection, Integer port,
+			Printer.PaperWidth paperWidth, Printer.UsbIdentity usb) {
 
 		public PrinterInput {
 			categoryIds = categoryIds == null ? List.of() : List.copyOf(categoryIds);
+		}
+
+		public PrinterInput(String name, String address, String deviceId, boolean printsTickets,
+				boolean printsReceipts, List<Long> categoryIds, boolean active) {
+			this(name, address, deviceId, printsTickets, printsReceipts, categoryIds, active, null, null, null, null);
 		}
 
 	}
@@ -80,6 +97,13 @@ public class PrinterService {
 
 	}
 
+	/**
+	 * A saved printer, with the print bridge token when this save paired it with the calling device (change
+	 * add-escpos-printers, design D4): only then is the token ever shown.
+	 */
+	public record Saved(Printer printer, String bridgeToken) {
+	}
+
 	/** The printer a 409 "open-tickets" suggests as target. */
 	public record TargetRef(long id, String name) {
 	}
@@ -93,13 +117,14 @@ public class PrinterService {
 	}
 
 	@Transactional
-	public Printer create(PrinterInput in) {
+	public Saved create(PrinterInput in) {
 		check(in, -1);
 		try {
-			long id = printers.insert(in.name().trim(), in.address().trim(), deviceId(in), in.printsTickets(),
-					in.printsReceipts(), in.active());
+			PrinterRepository.Fields fields = fields(in, null);
+			long id = printers.insert(fields);
 			printers.setCategories(id, in.categoryIds());
-			return get(id);
+			String token = fields.connection() == Printer.Connection.USB ? newToken(id, null) : null;
+			return new Saved(get(id), token);
 		}
 		catch (DuplicateKeyException ex) {
 			throw conflictOnSave(in, -1);
@@ -111,32 +136,61 @@ public class PrinterService {
 	 * D2); otherwise {@code choice} is ignored.
 	 */
 	@Transactional
-	public Printer update(long id, PrinterInput in, OpenTicketsChoice choice) {
+	public Saved update(long id, PrinterInput in, OpenTicketsChoice choice) {
 		Printer existing = lock(id);
 		check(in, id);
 		if (existing.active() && !in.active()) {
 			handleOpenTickets(existing, choice, false);
 		}
+		PrinterRepository.Fields fields = fields(in, existing);
 		try {
-			printers.update(id, in.name().trim(), in.address().trim(), deviceId(in), in.printsTickets(),
-					in.printsReceipts(), in.active());
+			printers.update(id, fields);
 			printers.setCategories(id, in.categoryIds());
 		}
 		catch (DuplicateKeyException ex) {
 			throw conflictOnSave(in, id);
 		}
-		return get(id);
+		// A printer that becomes a USB printer is paired with the device saving it.
+		String token = fields.connection() == Printer.Connection.USB && existing.connection() != Printer.Connection.USB
+				? newToken(id, null) : null;
+		return new Saved(get(id), token);
+	}
+
+	/**
+	 * Pairs the USB printer with the calling device (design D4): a new token, returned once; the previous device's
+	 * token stops working. {@code usb} updates the printer's USB identity when the new device sees another one.
+	 */
+	@Transactional
+	public Saved pair(long id, Printer.UsbIdentity usb) {
+		Printer printer = lock(id);
+		if (printer.connection() != Printer.Connection.USB) {
+			throw ApiException.conflict("Only USB printers are paired with a device");
+		}
+		String token = newToken(id, usb == null ? null
+				: new Printer.UsbIdentity(usb.vendorId(), usb.productId(),
+						usb.serial() == null || usb.serial().isBlank() ? null : usb.serial().trim()));
+		return new Saved(get(id), token);
+	}
+
+	private String newToken(long id, Printer.UsbIdentity usb) {
+		String token = BridgeTokens.generate();
+		printers.pair(id, BridgeTokens.hash(token), usb);
+		return token;
 	}
 
 	/**
 	 * Prints a test ticket right away, without the job queue, so the admin sees the result. Nothing is retried. It
 	 * shows the logo while a logo is set and either logo switch is on (change add-business-logo).
 	 */
-	public EposClient.Result testPrint(long id) {
+	public PrintResult testPrint(long id) {
 		Printer printer = get(id);
 		Settings s = settings.get();
-		return epos.print(printer,
-				renderer.testTicket(printer, printers.categories(id), s.testPrintLogo() ? s.logoRef() : null));
+		Ticket ticket = renderer.testTicket(printer, printers.categories(id), s.testPrintLogo() ? s.logoRef() : null);
+		if (printer.connection() == Printer.Connection.USB) {
+			// Printed by the printer's print bridge (change add-escpos-printers, design D8).
+			return bridgeTests.print(id, escpos.encode(ticket, printer.paperWidth()));
+		}
+		return transports.of(printer).print(printer, ticket);
 	}
 
 	public List<PrinterRepository.CategoryRef> categories(long printerId) {
@@ -277,6 +331,53 @@ public class PrinterService {
 
 	private static String deviceId(PrinterInput in) {
 		return in.deviceId() == null || in.deviceId().isBlank() ? "local_printer" : in.deviceId().trim();
+	}
+
+	/**
+	 * The values to save (design D1). Missing values come from {@code existing}, or are the defaults for a new
+	 * printer. Epson and ESC/POS printers need an address; a USB printer has none and needs the USB identity of the
+	 * device's printer.
+	 */
+	private static PrinterRepository.Fields fields(PrinterInput in, Printer existing) {
+		Printer.Connection connection = in.connection() != null ? in.connection()
+				: existing != null ? existing.connection() : Printer.Connection.EPOS;
+		Printer.PaperWidth paper = in.paperWidth() != null ? in.paperWidth()
+				: existing != null ? existing.paperWidth() : Printer.PaperWidth.MM80;
+		String address = in.address() == null || in.address().isBlank() ? null : in.address().trim();
+		Integer port = null;
+		Printer.UsbIdentity usb = null;
+		switch (connection) {
+			case EPOS -> requireAddress(address);
+			case ESCPOS -> {
+				requireAddress(address);
+				port = in.port() != null ? in.port()
+						: existing != null && existing.connection() == Printer.Connection.ESCPOS ? existing.port() : null;
+				if (port == null) {
+					port = Printer.DEFAULT_ESCPOS_PORT;
+				}
+				if (port < 1 || port > 65535) {
+					throw ApiException.validation("port", "Enter a port from 1 to 65535");
+				}
+			}
+			case USB -> {
+				address = null;
+				usb = in.usb() != null ? in.usb()
+						: existing != null && existing.connection() == Printer.Connection.USB ? existing.usb() : null;
+				if (usb == null) {
+					throw ApiException.validation("usb", "Add a USB printer on the device it is connected to");
+				}
+				usb = new Printer.UsbIdentity(usb.vendorId(), usb.productId(),
+						usb.serial() == null || usb.serial().isBlank() ? null : usb.serial().trim());
+			}
+		}
+		return new PrinterRepository.Fields(in.name().trim(), address, deviceId(in), in.printsTickets(),
+				in.printsReceipts(), in.active(), connection, port, paper, usb);
+	}
+
+	private static void requireAddress(String address) {
+		if (address == null) {
+			throw ApiException.validation("address", "Enter the printer's IP address or host name");
+		}
 	}
 
 }

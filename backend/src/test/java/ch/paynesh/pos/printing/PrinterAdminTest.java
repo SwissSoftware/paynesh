@@ -191,6 +191,79 @@ class PrinterAdminTest extends PrintingTestSupport {
 		create("Front", "192.168.1.62", false, true, true).andExpect(status().isCreated());
 	}
 
+	// --- connections and paper width (change add-escpos-printers, task 1.1/1.2)
+
+	@Test
+	void eposPrinterIsTheDefaultOn80mmPaper() throws Exception {
+		create("Kitchen", "192.168.1.107", true, false, true).andExpect(status().isCreated())
+			.andExpect(jsonPath("$.connection").value("epos"))
+			.andExpect(jsonPath("$.paperWidth").value(80))
+			.andExpect(jsonPath("$.port").doesNotExist())
+			.andExpect(jsonPath("$.usb").doesNotExist());
+	}
+
+	@Test
+	void escposPrinterWithoutPortGetsPort9100() throws Exception {
+		postJson(admin, "/admin/printers",
+				json("name", "Bar", "address", "192.168.1.120", "connection", "escpos", "printsTickets", true))
+			.andExpect(status().isCreated())
+			.andExpect(jsonPath("$.connection").value("escpos"))
+			.andExpect(jsonPath("$.address").value("192.168.1.120"))
+			.andExpect(jsonPath("$.port").value(9100))
+			.andExpect(jsonPath("$.paperWidth").value(80));
+		postJson(admin, "/admin/printers", json("name", "Pass", "address", "192.168.1.121", "connection", "escpos",
+				"port", 9101, "paperWidth", 58))
+			.andExpect(status().isCreated())
+			.andExpect(jsonPath("$.port").value(9101))
+			.andExpect(jsonPath("$.paperWidth").value(58));
+	}
+
+	@Test
+	void usbPrinterNeedsNoAddressButItsUsbIdentity() throws Exception {
+		postJson(admin, "/admin/printers", """
+				{"name":"Counter","connection":"usb","printsReceipts":true,"paperWidth":58,
+				 "usb":{"vendorId":14076,"productId":32770,"serial":""}}""")
+			.andExpect(status().isCreated())
+			.andExpect(jsonPath("$.connection").value("usb"))
+			.andExpect(jsonPath("$.address").doesNotExist())
+			.andExpect(jsonPath("$.usb.vendorId").value(14076))
+			.andExpect(jsonPath("$.usb.productId").value(32770))
+			.andExpect(jsonPath("$.usb.serial").doesNotExist())
+			.andExpect(jsonPath("$.paperWidth").value(58))
+			.andExpect(jsonPath("$.bridgeToken").isString());
+		postJson(admin, "/admin/printers", json("name", "Pass", "connection", "usb"))
+			.andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.errors.usb").exists());
+		as(admin, get("/admin/printers")).andExpect(jsonPath("$.printers[0].usb.vendorId").value(14076))
+			.andExpect(jsonPath("$.printers[0].bridgeToken").doesNotExist());
+	}
+
+	@Test
+	void networkPrintersNeedAnAddress() throws Exception {
+		postJson(admin, "/admin/printers", json("name", "Kitchen", "connection", "epos"))
+			.andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.errors.address").exists());
+		postJson(admin, "/admin/printers", json("name", "Kitchen", "address", "", "connection", "escpos"))
+			.andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.errors.address").exists());
+		postJson(admin, "/admin/printers", json("name", "Kitchen", "address", "10.0.0.1", "connection", "serial"))
+			.andExpect(status().isBadRequest());
+		postJson(admin, "/admin/printers", json("name", "Kitchen", "address", "10.0.0.1", "paperWidth", 76))
+			.andExpect(status().isBadRequest());
+	}
+
+	@Test
+	void editWithoutConnectionFieldsKeepsThem() throws Exception {
+		long bar = id(postJson(admin, "/admin/printers", json("name", "Bar", "address", "192.168.1.120", "connection",
+				"escpos", "port", 9101, "paperWidth", 58)));
+
+		update(bar, "Bar 2", "192.168.1.121", true, false, true).andExpect(status().isOk())
+			.andExpect(jsonPath("$.connection").value("escpos"))
+			.andExpect(jsonPath("$.port").value(9101))
+			.andExpect(jsonPath("$.paperWidth").value(58))
+			.andExpect(jsonPath("$.address").value("192.168.1.121"));
+	}
+
 	private long category(String name) {
 		return menu.findAllCategories().stream().filter(c -> c.name().equals(name)).findFirst().orElseThrow().id();
 	}

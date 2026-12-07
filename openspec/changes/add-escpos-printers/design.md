@@ -35,7 +35,7 @@ See proposal.md – Why. Current state:
 
 ### D2: ESC/POS encoder
 `EscPosEncoder.encode(Ticket, PaperWidth, rasters)` → bytes:
-`ESC @`, `ESC t 19` (code page 858: German/French/Italian letters and €), then per text row `GS ! 0x11` for large / `GS ! 0x00` for normal, the text encoded in CP858 (unmappable characters → `?`), `LF`; image rows as `GS v 0` raster, centered with `ESC a 1`, split into bands of at most 128 rows (small buffers on clones); finally `ESC d 3` and `GS V 65 0` (feed and cut, as verified on the TD80).
+`ESC @`, `FS .` (cancel Chinese/Kanji mode, which Chinese-capable clones start in; ignored by others), `ESC t 2` (code page 850: German/French/Italian letters), then per text row `GS ! 0x11` for large / `GS ! 0x00` for normal, the text encoded in CP850 with `€` written as `EUR` (CP850 has no euro sign) and other unmappable characters → `?`, `LF`; image rows as `GS v 0` raster, centered with `ESC a 1`, split into bands of at most 128 rows (small buffers on clones); finally `ESC d 3` and `GS V 65 0` (feed and cut, as verified on the TD80).
 
 Paper width: `TicketRenderer` takes the printer's columns (80 mm → 48, 58 mm → 32) instead of the constant; the logo's maximum width becomes 384 dots on 80 mm and 256 on 58 mm. Rendering already happens per printer when a job is queued, so stored content matches the printer's width. Epson printers use the same columns.
 
@@ -101,7 +101,7 @@ Route `/bridge`, available when the device holds at least one bridge token: the 
 - [WebUSB on Windows: the built-in `usbprint` driver claims class-7 devices, so Chrome cannot open them] → Docs: use the Android app, or install the WinUSB driver for that printer (Zadig), which removes it from Windows printing. Mac and Linux need no driver; on the Mac, remove CUPS queues that hold the device (e.g. the `TD80_test` queue created during analysis).
 - [Hidden browser tabs are throttled, the bridge slows to one poll per minute] → Visibility warning on the screen, kiosk recommendation; the 60 s claim timeout keeps jobs safe (unclear rather than lost).
 - ["Printed" for ESC/POS means "accepted without error", not confirmed on paper] → Status check after sending; documented; paper end during printing becomes unclear.
-- [Code page 858 not supported by a clone] → Task 2.4 verifies umlauts on the TD80; if wrong, the encoder falls back to transliteration (ä → ae) per printer, which needs a spec update.
+- [Code page numbering differs between clones] → Verified in task 2.4 (2026-12-07) on the TD80: `ESC t 19` (PC858 by the Epson numbering) and `ESC t 16` (WPC1252) print wrong letters, `ESC t 2` (PC850) and `ESC t 0` (PC437) after `FS .` print ä ö ü Ä é è à ç correctly; no tried page printed € together with ä. So the encoder uses PC850, which Epson printers number the same way, and prints € as "EUR" (amounts are in CHF anyway). A per-printer code page setting stays out of scope until a printer needs it.
 - [USB disconnect during a transfer] → `UNCLEAR`, as specified; reconnect handled by re-opening the device on the next job.
 - [Bridge token on a shared PC] → Grants only printing for that printer; re-pairing or deleting revokes it.
 - [Polling load: 0.5 requests/s per USB printer] → Negligible for a restaurant (a few printers).

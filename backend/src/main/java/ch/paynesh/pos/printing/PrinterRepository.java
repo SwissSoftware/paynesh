@@ -19,9 +19,18 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class PrinterRepository {
 
-	private static final String COLUMNS = "id, name, address, device_id, prints_tickets, prints_receipts, active";
+	private static final String COLUMNS = "id, name, address, device_id, prints_tickets, prints_receipts, active, "
+			+ "connection, port, paper_width, usb_vendor_id, usb_product_id, usb_serial";
 
-	private static final String P_COLUMNS = "p.id, p.name, p.address, p.device_id, p.prints_tickets, p.prints_receipts, p.active";
+	private static final String P_COLUMNS = "p.id, p.name, p.address, p.device_id, p.prints_tickets, "
+			+ "p.prints_receipts, p.active, p.connection, p.port, p.paper_width, p.usb_vendor_id, p.usb_product_id, "
+			+ "p.usb_serial";
+
+	/** What an admin configures on a printer (change add-escpos-printers, design D1). */
+	public record Fields(String name, String address, String deviceId, boolean printsTickets, boolean printsReceipts,
+			boolean active, Printer.Connection connection, Integer port, Printer.PaperWidth paperWidth,
+			Printer.UsbIdentity usb) {
+	}
 
 	private final JdbcClient jdbc;
 
@@ -50,7 +59,8 @@ public class PrinterRepository {
 	public Optional<Printer> suggestedTarget(Printer printer) {
 		List<Printer> candidates = findAll().stream().filter(p -> p.active() && p.id() != printer.id()).toList();
 		String host = Printer.host(printer.address());
-		Optional<Printer> sameAddress = candidates.stream().filter(p -> Printer.host(p.address()).equals(host)).findFirst();
+		Optional<Printer> sameAddress = host == null ? Optional.empty()
+				: candidates.stream().filter(p -> host.equals(Printer.host(p.address()))).findFirst();
 		if (sameAddress.isPresent()) {
 			return sameAddress;
 		}
@@ -81,24 +91,68 @@ public class PrinterRepository {
 			.single() > 0;
 	}
 
+	/** An Epson ePOS-Print printer on 80 mm paper. */
 	public long insert(String name, String address, String deviceId, boolean printsTickets, boolean printsReceipts,
 			boolean active) {
+		return insert(new Fields(name, address, deviceId, printsTickets, printsReceipts, active, Printer.Connection.EPOS,
+				null, Printer.PaperWidth.MM80, null));
+	}
+
+	public long insert(Fields f) {
+		Printer.UsbIdentity usb = f.usb();
 		return jdbc.sql("""
-				INSERT INTO printer (name, address, device_id, prints_tickets, prints_receipts, active)
-				VALUES (?, ?, ?, ?, ?, ?) RETURNING id""")
-			.params(name, address, deviceId, printsTickets, printsReceipts, active)
+				INSERT INTO printer (name, address, device_id, prints_tickets, prints_receipts, active, connection, port,
+				                     paper_width, usb_vendor_id, usb_product_id, usb_serial)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id""")
+			.params(f.name(), f.address(), f.deviceId(), f.printsTickets(), f.printsReceipts(), f.active(),
+					f.connection().dbValue(), f.port(), f.paperWidth().mm(), usb == null ? null : usb.vendorId(),
+					usb == null ? null : usb.productId(), usb == null ? null : usb.serial())
 			.query(Long.class)
 			.single();
 	}
 
+	/** An Epson ePOS-Print printer on 80 mm paper. */
 	public void update(long id, String name, String address, String deviceId, boolean printsTickets,
 			boolean printsReceipts, boolean active) {
+		update(id, new Fields(name, address, deviceId, printsTickets, printsReceipts, active, Printer.Connection.EPOS,
+				null, Printer.PaperWidth.MM80, null));
+	}
+
+	/** Saves the configuration; a printer that is no longer a USB printer loses its bridge pairing. */
+	public void update(long id, Fields f) {
+		Printer.UsbIdentity usb = f.usb();
 		jdbc.sql("""
 				UPDATE printer SET name = ?, address = ?, device_id = ?, prints_tickets = ?, prints_receipts = ?,
-				                   active = ?
+				                   active = ?, connection = ?, port = ?, paper_width = ?, usb_vendor_id = ?,
+				                   usb_product_id = ?, usb_serial = ?,
+				                   bridge_token_hash = CASE WHEN ? = 'usb' THEN bridge_token_hash END
 				WHERE id = ?""")
-			.params(name, address, deviceId, printsTickets, printsReceipts, active, id)
+			.params(f.name(), f.address(), f.deviceId(), f.printsTickets(), f.printsReceipts(), f.active(),
+					f.connection().dbValue(), f.port(), f.paperWidth().mm(), usb == null ? null : usb.vendorId(),
+					usb == null ? null : usb.productId(), usb == null ? null : usb.serial(), f.connection().dbValue(), id)
 			.update();
+	}
+
+	// --- print bridge pairing (change add-escpos-printers, design D4)
+
+	/** Replaces the printer's bridge token hash (and USB identity, when given); the old token stops working. */
+	public void pair(long id, String tokenHash, Printer.UsbIdentity usb) {
+		jdbc.sql("""
+				UPDATE printer SET bridge_token_hash = ?, usb_vendor_id = coalesce(?, usb_vendor_id),
+				                   usb_product_id = coalesce(?, usb_product_id),
+				                   usb_serial = CASE WHEN ? THEN ? ELSE usb_serial END
+				WHERE id = ?""")
+			.params(tokenHash, usb == null ? null : usb.vendorId(), usb == null ? null : usb.productId(), usb != null,
+					usb == null ? null : usb.serial(), id)
+			.update();
+	}
+
+	/** The USB printer paired with this token hash. */
+	public Optional<Printer> findByBridgeTokenHash(String tokenHash) {
+		return jdbc.sql("SELECT " + COLUMNS + " FROM printer WHERE bridge_token_hash = ? AND connection = 'usb'")
+			.param(tokenHash)
+			.query(this::map)
+			.optional();
 	}
 
 	// --- category assignment (change printer-category-routing, design D1)
@@ -266,8 +320,14 @@ public class PrinterRepository {
 	}
 
 	private Printer map(ResultSet rs, int row) throws SQLException {
+		Integer vendor = rs.getObject("usb_vendor_id", Integer.class);
+		Integer product = rs.getObject("usb_product_id", Integer.class);
+		Printer.UsbIdentity usb = vendor == null || product == null ? null
+				: new Printer.UsbIdentity(vendor, product, rs.getString("usb_serial"));
 		return new Printer(rs.getLong("id"), rs.getString("name"), rs.getString("address"), rs.getString("device_id"),
-				rs.getBoolean("prints_tickets"), rs.getBoolean("prints_receipts"), rs.getBoolean("active"));
+				rs.getBoolean("prints_tickets"), rs.getBoolean("prints_receipts"), rs.getBoolean("active"),
+				Printer.Connection.parse(rs.getString("connection")), rs.getObject("port", Integer.class),
+				Printer.PaperWidth.of(rs.getInt("paper_width")), usb);
 	}
 
 }

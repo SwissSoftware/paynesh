@@ -6,11 +6,14 @@ import 'package:paynesh_pos/api/api_client.dart';
 import 'package:paynesh_pos/auth/business.dart';
 import 'package:paynesh_pos/auth/session.dart';
 import 'package:paynesh_pos/auth/token_store.dart';
+import 'package:paynesh_pos/bridge/bridge_screen.dart';
+import 'package:paynesh_pos/bridge/bridge_store.dart';
 import 'package:paynesh_pos/main.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'support/app_harness.dart';
 import 'support/fake_backend.dart';
+import 'support/fake_usb_port.dart';
 
 /// Spec app-business-connection (change cloud-hosting).
 ///
@@ -95,6 +98,7 @@ class _StoreApp {
         session: session,
         business: business,
         stationDevices: FakeStationDevices().devices,
+        bridge: BridgeSetup(store: InMemoryBridgeStore(), port: FakeUsbPort()),
       ),
     );
     await business.restore();

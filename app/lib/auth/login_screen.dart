@@ -2,11 +2,17 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../api/api_client.dart';
+import '../bridge/bridge_screen.dart';
+import '../bridge/bridge_store.dart';
 import 'business.dart';
 import 'session.dart';
 
 class LoginScreen extends StatefulWidget {
-  const LoginScreen({super.key, required this.session, this.business});
+  const LoginScreen({super.key, required this.session, this.business, this.bridgeStore});
+
+  /// When this device holds a bridge token, "Print bridge" opens the Print
+  /// bridge screen without a PIN (change add-escpos-printers, design D10).
+  final BridgeStore? bridgeStore;
 
   final SessionController session;
 
@@ -23,6 +29,31 @@ class _LoginScreenState extends State<LoginScreen> {
   final _pin = TextEditingController();
   bool _busy = false;
   String? _error;
+
+  /// Whether this device has a paired USB printer.
+  bool _paired = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _checkPaired();
+  }
+
+  Future<void> _checkPaired() async {
+    final store = widget.bridgeStore;
+    if (store == null) return;
+    try {
+      final paired = (await store.list()).isNotEmpty;
+      if (mounted) setState(() => _paired = paired);
+    } catch (_) {
+      // No storage: no bridge entry.
+    }
+  }
+
+  Future<void> _openBridge() async {
+    await Navigator.of(context).pushNamed(BridgeScreen.route);
+    await _checkPaired();
+  }
 
   Future<void> _submit() async {
     if (_username.text.trim().isEmpty || _pin.text.isEmpty) {
@@ -127,6 +158,15 @@ class _LoginScreenState extends State<LoginScreen> {
                             child: CircularProgressIndicator(strokeWidth: 2))
                         : const Text('Log in'),
                   ),
+                  if (_paired) ...[
+                    const SizedBox(height: 24),
+                    OutlinedButton.icon(
+                      key: const Key('login-bridge'),
+                      onPressed: _busy ? null : _openBridge,
+                      icon: const Icon(Icons.print_outlined),
+                      label: const Text('Print bridge'),
+                    ),
+                  ],
                   if (business != null && business.chooses) ...[
                     const SizedBox(height: 12),
                     TextButton(

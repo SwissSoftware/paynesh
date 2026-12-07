@@ -53,10 +53,11 @@ public class StationController {
 
 	/**
 	 * An assigned printer with its last known state and queue: the last printed ticket number, how many tickets wait,
-	 * since when the oldest waits, and how many are unclear.
+	 * since when the oldest waits, and how many are unclear. {@code statusDetail} explains the status, e.g. "print
+	 * bridge not connected" for a USB printer.
 	 */
 	public record StationPrinterView(long id, String name, boolean printsTickets, boolean printsReceipts,
-			boolean active, PrinterState status,
+			boolean active, PrinterState status, String statusDetail,
 			Instant statusCheckedAt, Integer lastPrintedTicketNo, String lastPrintedLabel, int waiting,
 			Instant oldestWaitingSince, Long oldestWaitingSeconds, int unclear) {
 
@@ -64,7 +65,7 @@ public class StationController {
 			var q = p.queue();
 			return new StationPrinterView(p.printer().id(), p.printer().name(), p.printer().printsTickets(),
 					p.printer().printsReceipts(),
-					p.printer().active(), p.status().state(), p.status().checkedAt(), q.lastPrintedTicketNo(),
+					p.printer().active(), p.status().state(), p.status().detail(), p.status().checkedAt(), q.lastPrintedTicketNo(),
 					q.lastPrintedTicketNo() == null ? null : Ticket.label(p.printer().name(), q.lastPrintedTicketNo()),
 					q.waiting(), q.oldestWaitingSince(), p.oldestWaitingSeconds(), q.unclear());
 		}

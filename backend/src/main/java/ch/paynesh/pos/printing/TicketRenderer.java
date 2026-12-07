@@ -19,9 +19,6 @@ import ch.paynesh.pos.order.OrderLine;
 @Component
 public class TicketRenderer {
 
-	/** Characters per line at normal size on 80 mm paper; large text fits half of it. */
-	static final int WIDTH = 48;
-
 	private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm");
 
 	private final Clock clock;
@@ -35,10 +32,11 @@ public class TicketRenderer {
 
 	/**
 	 * The ticket for the lines of a sent order that go to one printer. {@code logoRef} is the logo to print first, or
-	 * null; once numbered, it sits directly below the ticket number (change add-business-logo, design D6).
+	 * null; once numbered, it sits directly below the ticket number (change add-business-logo, design D6). Separators
+	 * fit the printer's {@code paper} (change add-escpos-printers, design D2).
 	 */
-	public Ticket order(Order order, List<OrderLine> lines, String logoRef) {
-		var t = logo(Ticket.builder(), logoRef)
+	public Ticket order(Order order, List<OrderLine> lines, String logoRef, Printer.PaperWidth paper) {
+		var t = logo(Ticket.builder(paper), logoRef)
 			.large("Table " + order.tableLabel())
 			.large("Order " + order.id())
 			.large(order.sentByName())
@@ -52,8 +50,9 @@ public class TicketRenderer {
 	 * A cancellation ticket for one printer: a single cancelled line, or all of the printer's lines that a void
 	 * cancelled. {@code logoRef} as for {@link #order}.
 	 */
-	public Ticket storno(Order order, List<OrderLine> lines, String reason, boolean orderVoided, String logoRef) {
-		var t = logo(Ticket.builder(), logoRef)
+	public Ticket storno(Order order, List<OrderLine> lines, String reason, boolean orderVoided, String logoRef,
+			Printer.PaperWidth paper) {
+		var t = logo(Ticket.builder(paper), logoRef)
 			.large("*** STORNO ***")
 			.large("Table " + order.tableLabel())
 			.large("Order " + order.id() + (orderVoided ? " voided" : ""))
@@ -68,7 +67,7 @@ public class TicketRenderer {
 	 * printed first so admins can check the logo quality, or null.
 	 */
 	public Ticket testTicket(Printer printer, List<PrinterRepository.CategoryRef> categories, String logoRef) {
-		var t = logo(Ticket.builder(), logoRef).large("Test print").large(printer.name()).large(format(clock.instant())).separator();
+		var t = logo(Ticket.builder(printer.paperWidth()), logoRef).large("Test print").large(printer.name()).large(format(clock.instant())).separator();
 		if (printer.printsTickets()) {
 			t.normal("Prints tickets: " + (categories.isEmpty() ? "no categories"
 					: String.join(", ", categories.stream().map(PrinterRepository.CategoryRef::name).toList())));

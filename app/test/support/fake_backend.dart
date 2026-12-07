@@ -619,19 +619,31 @@ class FakeBackend {
     bool tickets = true,
     bool receipts = false,
     List<int> categoryIds = const [],
-    String address = '192.168.1.50',
+    String? address = '192.168.1.50',
     bool active = true,
+    String connection = 'epos',
+    int? port,
+    int paperWidth = 80,
+    Map<String, dynamic>? usb,
+    String status = 'unknown',
+    String? statusDetail,
   }) {
     final id = _nextPrinterId++;
     printers.add({
       'id': id,
       'name': name,
+      'connection': connection,
       'address': address,
+      'port': port,
       'deviceId': 'local_printer',
+      'paperWidth': paperWidth,
+      'usb': usb,
       'printsTickets': tickets,
       'printsReceipts': receipts,
       'categoryIds': [...categoryIds],
       'active': active,
+      'status': status,
+      'statusDetail': statusDetail,
     });
     return id;
   }
@@ -683,7 +695,8 @@ class FakeBackend {
               ...f,
               'configuredPrinter': () {
                 for (final p in printers) {
-                  if (host(p['address'] as String) == f['address']) return {'id': p['id'], 'name': p['name']};
+                  final a = p['address'] as String?;
+                  if (a != null && host(a) == f['address']) return {'id': p['id'], 'name': p['name']};
                 }
                 return null;
               }(),
@@ -706,6 +719,15 @@ class FakeBackend {
             if (!printed(c)) {'id': c['id'], 'name': c['name']},
         ],
       });
+    }
+    final pairMatch = RegExp(r'^/admin/printers/(\d+)/pair$').firstMatch(path);
+    if (pairMatch != null && r.method == 'POST') {
+      final p = printers.firstWhere((p) => p['id'] == int.parse(pairMatch.group(1)!));
+      if (p['connection'] != 'usb') return _problem(409, 'Not a USB printer', const {});
+      if (body?['usb'] != null) p['usb'] = body!['usb'];
+      final token = 'token-${p['id']}-${++_bridgeTokens}';
+      pairings.add((printerId: p['id'] as int, usb: body?['usb'] as Map<String, dynamic>?, token: token));
+      return _json(200, {..._printerJson(p), 'bridgeToken': token});
     }
     final match = RegExp(r'^/admin/printers(?:/(\d+))?(/test)?$').firstMatch(path);
     if (match == null) return null;
@@ -732,7 +754,10 @@ class FakeBackend {
     }
     final errors = <String, String>{};
     if ((body!['name'] as String).isEmpty) errors['name'] = 'must not be blank';
-    if ((body['address'] as String).isEmpty) errors['address'] = 'must not be blank';
+    final connection = body['connection'] as String? ?? 'epos';
+    if (connection != 'usb' && ((body['address'] as String?) ?? '').isEmpty) {
+      errors['address'] = 'Enter the printer\'s IP address or host name';
+    }
     final categoryIds = [for (final c in body['categoryIds'] as List? ?? const []) c as int];
     final unknown = categoryIds.where((c) => !categories.any((k) => k['id'] == c));
     if (unknown.isNotEmpty) errors['categoryIds'] = 'Unknown category: ${unknown.first}';
@@ -743,10 +768,17 @@ class FakeBackend {
         tickets: body['printsTickets'] as bool? ?? false,
         receipts: body['printsReceipts'] as bool? ?? false,
         categoryIds: categoryIds,
-        address: body['address'] as String,
+        address: connection == 'usb' ? null : body['address'] as String,
         active: body['active'] as bool,
+        connection: connection,
+        port: connection == 'escpos' ? body['port'] as int? ?? 9100 : null,
+        paperWidth: body['paperWidth'] as int? ?? 80,
+        usb: body['usb'] as Map<String, dynamic>?,
       );
-      return _json(201, _printerJson(printers.firstWhere((p) => p['id'] == newId)));
+      return _json(201, {
+        ..._printerJson(printers.firstWhere((p) => p['id'] == newId)),
+        if (connection == 'usb') 'bridgeToken': 'token-$newId-${++_bridgeTokens}',
+      });
     }
     final existing = printers.firstWhere((p) => p['id'] == id);
     if (existing['active'] == true && body['active'] == false) {
@@ -758,6 +790,11 @@ class FakeBackend {
       ..['categoryIds'] = categoryIds;
     return _json(200, _printerJson(p));
   }
+
+  int _bridgeTokens = 0;
+
+  /// Every `POST /admin/printers/{id}/pair`, with the token it returned.
+  final pairings = <({int printerId, Map<String, dynamic>? usb, String token})>[];
 
   // --- station
 

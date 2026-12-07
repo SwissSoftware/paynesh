@@ -215,4 +215,86 @@ void main() {
       expect(bodies[2].containsKey('openTickets'), isFalse);
     });
   });
+
+  group('printer connections (change add-escpos-printers)', () {
+    test('printers of every connection parse; old answers are Epson on 80 mm', () {
+      final old = PrinterData.fromJson({
+        'id': 1,
+        'name': 'Kitchen',
+        'address': '192.168.1.107',
+        'deviceId': 'local_printer',
+        'active': true,
+      });
+      final bar = PrinterData.fromJson({
+        'id': 2,
+        'name': 'Bar',
+        'connection': 'escpos',
+        'address': '192.168.1.120',
+        'port': 9100,
+        'deviceId': 'local_printer',
+        'paperWidth': 58,
+        'active': true,
+      });
+      final counter = PrinterData.fromJson({
+        'id': 3,
+        'name': 'Counter',
+        'connection': 'usb',
+        'address': null,
+        'usb': {'vendorId': 0x36FC, 'productId': 0x8002, 'serial': null},
+        'active': true,
+        'status': 'offline',
+        'statusDetail': 'print bridge not connected',
+      });
+
+      expect((old.connection, old.paperWidth, old.port), ('epos', 80, null));
+      expect((bar.connection, bar.address, bar.port, bar.paperWidth), ('escpos', '192.168.1.120', 9100, 58));
+      expect((counter.isUsb, counter.address, counter.statusDetail), (true, '', 'print bridge not connected'));
+      expect(usbIdentityLabel(counter.usb!), '36FC:8002');
+    });
+
+    test('create sends the connection fields; update leaves out the ones not given', () async {
+      final bodies = <Map<String, dynamic>>[];
+      final api = PrintersApi(
+        ApiClient(
+          baseUrl: 'http://pos',
+          tokenStore: InMemoryTokenStore(),
+          httpClient: MockClient((r) async {
+            bodies.add(jsonDecode(r.body) as Map<String, dynamic>);
+            return http.Response(jsonEncode({'id': 9, 'bridgeToken': 'abc'}), 200,
+                headers: {'content-type': 'application/json'});
+          }),
+        ),
+      );
+
+      final created = await api.create(
+        name: 'Counter',
+        address: '',
+        deviceId: 'local_printer',
+        printsTickets: false,
+        printsReceipts: true,
+        categoryIds: const [],
+        active: true,
+        connection: 'usb',
+        paperWidth: 58,
+        usb: (vendorId: 14076, productId: 32770, serial: 'A1'),
+      );
+      await api.update(
+        9,
+        name: 'Counter',
+        address: '',
+        deviceId: 'local_printer',
+        printsTickets: false,
+        printsReceipts: true,
+        categoryIds: const [],
+        active: true,
+      );
+
+      expect(created['bridgeToken'], 'abc');
+      expect(bodies[0], containsPair('connection', 'usb'));
+      expect(bodies[0], containsPair('paperWidth', 58));
+      expect(bodies[0]['usb'], {'vendorId': 14076, 'productId': 32770, 'serial': 'A1'});
+      expect(bodies[0].containsKey('port'), isFalse);
+      expect(bodies[1].keys, isNot(anyElement(isIn(['connection', 'port', 'paperWidth', 'usb']))));
+    });
+  });
 }

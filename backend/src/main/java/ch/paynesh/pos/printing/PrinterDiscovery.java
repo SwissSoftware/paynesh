@@ -38,12 +38,14 @@ import ch.paynesh.pos.common.ApiException;
 public class PrinterDiscovery {
 
 	/**
-	 * READY: ePOS-Print answers. EPOS_OFF: an Epson web server without ePOS-Print. NO_ANSWER and NOT_EPSON are only
-	 * reported for addresses that are always listed: configured printers and a single checked address.
+	 * READY: ePOS-Print answers. EPOS_OFF: an Epson web server without ePOS-Print. ESCPOS_READY: no ePOS-Print, but
+	 * ESC/POS status requests on port 9100 are answered (change add-escpos-printers, design D11). NO_ANSWER and
+	 * NOT_EPSON are only reported for addresses that are always listed: configured printers and a single checked
+	 * address.
 	 */
 	public enum State {
 
-		READY, EPOS_OFF, NO_ANSWER, NOT_EPSON
+		READY, EPOS_OFF, ESCPOS_READY, NO_ANSWER, NOT_EPSON
 
 	}
 
@@ -262,7 +264,52 @@ public class PrinterDiscovery {
 		return outcomes;
 	}
 
+	/**
+	 * Probes ePOS-Print over HTTP and, at the same time, ESC/POS on port 9100, so a pass does not take longer. An
+	 * Epson printer that answers both is listed once, by its ePOS-Print state (design D11).
+	 */
 	Outcome probe(String host, Pass pass, HttpClient client) {
+		var escpos = new java.util.concurrent.FutureTask<>(() -> answersEscPos(host, pass));
+		Thread.startVirtualThread(escpos);
+		try {
+			Outcome epos = probeEpos(host, pass, client);
+			if (epos.kind() == Kind.FOUND) {
+				return epos;
+			}
+			try {
+				return Boolean.TRUE.equals(escpos.get()) ? Outcome.found(State.ESCPOS_READY, null) : epos;
+			}
+			catch (ExecutionException ex) {
+				return epos;
+			}
+			catch (InterruptedException ex) {
+				Thread.currentThread().interrupt();
+				return epos;
+			}
+		}
+		finally {
+			escpos.cancel(true);
+		}
+	}
+
+	/** Whether port 9100 of {@code host} answers {@code DLE EOT 1} with a valid status byte; prints nothing. */
+	private boolean answersEscPos(String host, Pass pass) {
+		java.net.InetSocketAddress target = targets.escposAddress(host);
+		try (var socket = new java.net.Socket()) {
+			socket.connect(new java.net.InetSocketAddress(target.getHostString(), target.getPort()),
+					(int) pass.connect().toMillis());
+			socket.setSoTimeout((int) pass.request().toMillis());
+			socket.getOutputStream().write(EscPosStatus.request(1));
+			socket.getOutputStream().flush();
+			int b = socket.getInputStream().read();
+			return b >= 0 && EscPosStatus.valid(b);
+		}
+		catch (IOException | IllegalArgumentException ex) {
+			return false;
+		}
+	}
+
+	private Outcome probeEpos(String host, Pass pass, HttpClient client) {
 		HttpResponse<String> response;
 		try {
 			response = client.send(HttpRequest
@@ -287,8 +334,8 @@ public class PrinterDiscovery {
 			return Outcome.TIMED_OUT;
 		}
 		if (response.statusCode() == 200) {
-			EposClient.Result answer = EposClient.parse(response.body());
-			if (answer instanceof EposClient.Result.Unclear(String error) && EposClient.NO_ANSWER.equals(error)) {
+			PrintResult answer = EposClient.parse(response.body());
+			if (answer instanceof PrintResult.Unclear(String error) && EposClient.NO_ANSWER.equals(error)) {
 				// Not an ePOS answer: some other web server.
 				return Outcome.NOT_PRINTER;
 			}
@@ -300,11 +347,11 @@ public class PrinterDiscovery {
 		return Outcome.NOT_PRINTER;
 	}
 
-	private static String hint(EposClient.Result answer) {
-		if (answer instanceof EposClient.Result.Printed) {
+	private static String hint(PrintResult answer) {
+		if (answer instanceof PrintResult.Printed) {
 			return null;
 		}
-		if (answer instanceof EposClient.Result.Failed(String error) && error.startsWith("device ID")) {
+		if (answer instanceof PrintResult.Failed(String error) && error.startsWith("device ID")) {
 			return "The device ID is not local_printer; check it in the printer's web configuration";
 		}
 		return answer.error();

@@ -87,13 +87,30 @@ public record Ticket(List<Row> rows) {
 		return printerName.toUpperCase() + " " + String.format("%04d", ticketNo);
 	}
 
+	/** A ticket for 80 mm paper. */
 	public static Builder builder() {
-		return new Builder();
+		return new Builder(Printer.PaperWidth.MM80);
+	}
+
+	/** A ticket whose separators fit {@code paper} (change add-escpos-printers, design D2). */
+	public static Builder builder(Printer.PaperWidth paper) {
+		return new Builder(paper);
 	}
 
 	public static final class Builder {
 
 		private final List<Row> rows = new ArrayList<>();
+
+		private final int columns;
+
+		private Builder(Printer.PaperWidth paper) {
+			this.columns = paper.columns();
+		}
+
+		/** Characters per row at normal size. */
+		public int columns() {
+			return columns;
+		}
 
 		public Builder large(String text) {
 			rows.add(new Row(true, text));
@@ -112,7 +129,7 @@ public record Ticket(List<Row> rows) {
 		}
 
 		public Builder separator() {
-			return normal("-".repeat(TicketRenderer.WIDTH));
+			return normal("-".repeat(columns));
 		}
 
 		public Ticket build() {

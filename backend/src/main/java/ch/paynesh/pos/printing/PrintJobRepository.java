@@ -73,10 +73,14 @@ public class PrintJobRepository {
 		return jdbc.sql(SELECT + " WHERE j.order_id = ? ORDER BY j.id").param(orderId).query(this::map).list();
 	}
 
-	/** Active printers that have a pending job whose turn has come (change redirect-open-tickets, design D1). */
+	/**
+	 * Active network printers that have a pending job whose turn has come (change redirect-open-tickets, design D1).
+	 * USB printers are left out: their print bridge takes the jobs (change add-escpos-printers, design D1).
+	 */
 	public List<Long> findPrintersWithDueJobs(Instant now) {
 		return jdbc.sql("""
-				SELECT DISTINCT j.printer_id FROM print_job j JOIN printer p ON p.id = j.printer_id AND p.active
+				SELECT DISTINCT j.printer_id FROM print_job j
+				JOIN printer p ON p.id = j.printer_id AND p.active AND p.connection <> 'usb'
 				WHERE j.status = 'pending' AND (j.next_attempt_at IS NULL OR j.next_attempt_at <= ?)""")
 			.param(Timestamp.from(now))
 			.query(Long.class)
@@ -265,6 +269,60 @@ public class PrintJobRepository {
 				UPDATE print_job SET status = 'unclear', last_error = ?, waiting_reason = NULL, next_attempt_at = NULL
 				WHERE status = 'printing'""")
 			.param(error)
+			.update();
+	}
+
+	/**
+	 * Like {@link #markInterruptedUnclear(String)}, but leaves jobs a print bridge took after {@code claimedAfter}: the
+	 * bridge may still report them, so a server restart does not make them unclear (change add-escpos-printers,
+	 * design D5). Older claims are left to {@link #markExpiredClaimsUnclear}.
+	 */
+	public int markInterruptedUnclear(String error, Instant claimedAfter) {
+		return jdbc.sql("""
+				UPDATE print_job SET status = 'unclear', last_error = ?, waiting_reason = NULL, next_attempt_at = NULL
+				WHERE status = 'printing' AND (claimed_at IS NULL OR claimed_at <= ?)""")
+			.params(error, Timestamp.from(claimedAfter))
+			.update();
+	}
+
+	// --- print bridge (change add-escpos-printers, design D5)
+
+	/**
+	 * Takes the job for a print bridge: like {@link #startAttempt}, and records when, so a bridge that never reports
+	 * back is noticed. Returns whether it took the job.
+	 */
+	public boolean claim(long id, long printerId, Instant now) {
+		return jdbc.sql("""
+				UPDATE print_job SET status = 'printing', attempts = attempts + 1,
+				                     first_attempt_at = coalesce(first_attempt_at, ?), claimed_at = ?
+				WHERE id = ? AND status = 'pending' AND printer_id = ?""")
+			.params(Timestamp.from(now), Timestamp.from(now), id, printerId)
+			.update() == 1;
+	}
+
+	/** The printer's job a bridge took and has not reported yet, if any. */
+	public Optional<PrintJob> findClaimed(long printerId) {
+		return jdbc.sql(SELECT + " WHERE j.printer_id = ? AND j.status = 'printing' ORDER BY j.id LIMIT 1")
+			.param(printerId)
+			.query(this::map)
+			.optional();
+	}
+
+	/** How many of the printer's jobs wait or are being printed. */
+	public int countWaiting(long printerId) {
+		return jdbc.sql("SELECT count(*) FROM print_job WHERE printer_id = ? AND status IN ('pending', 'printing')")
+			.param(printerId)
+			.query(Integer.class)
+			.single();
+	}
+
+	/** USB printer jobs a bridge took before {@code claimedBefore} and never reported become unclear. */
+	public int markExpiredClaimsUnclear(String error, Instant claimedBefore) {
+		return jdbc.sql("""
+				UPDATE print_job j SET status = 'unclear', last_error = ?, waiting_reason = NULL, next_attempt_at = NULL
+				FROM printer p
+				WHERE p.id = j.printer_id AND p.connection = 'usb' AND j.status = 'printing' AND j.claimed_at < ?""")
+			.params(error, Timestamp.from(claimedBefore))
 			.update();
 	}
 

@@ -1,6 +1,5 @@
 package ch.paynesh.pos.printing;
 
-import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.StringReader;
 import java.net.ConnectException;
@@ -19,15 +18,12 @@ import java.time.Duration;
 import java.util.Base64;
 import java.util.Map;
 import java.util.Optional;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 
-import javax.imageio.ImageIO;
 import javax.xml.XMLConstants;
 import javax.xml.parsers.DocumentBuilderFactory;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import org.w3c.dom.Element;
@@ -42,39 +38,8 @@ import ch.paynesh.pos.settings.LogoStore;
  * from the answer.
  */
 @Component
-public class EposClient {
+public class EposClient implements PrinterTransport {
 
-	private static final Logger log = LoggerFactory.getLogger(EposClient.class);
-
-	/**
-	 * What happened to a ticket (design D1). {@link NotPrinted}: the printer certainly printed nothing and will be able
-	 * to later, so waiting is safe. {@link Unclear}: it may have printed, so it must not be sent again automatically.
-	 * {@link Failed}: it certainly did not print and cannot without a configuration change.
-	 */
-	public sealed interface Result {
-
-		/** The error to show, or null when printed. */
-		String error();
-
-		record Printed() implements Result {
-
-			@Override
-			public String error() {
-				return null;
-			}
-
-		}
-
-		record NotPrinted(String error) implements Result {
-		}
-
-		record Unclear(String error) implements Result {
-		}
-
-		record Failed(String error) implements Result {
-		}
-
-	}
 
 	static final String OFFLINE = "printer offline";
 
@@ -82,23 +47,23 @@ public class EposClient {
 
 	static final String CHECK = "; check the ticket and reprint if needed";
 
-	private static final Map<String, Result> CODES = Map.ofEntries(
+	private static final Map<String, PrintResult> CODES = Map.ofEntries(
 			// The printer did not start printing and recovers once staff fix it.
-			Map.entry("EPTR_REC_EMPTY", new Result.NotPrinted("paper end")),
-			Map.entry("EPTR_COVER_OPEN", new Result.NotPrinted("cover open")),
+			Map.entry("EPTR_REC_EMPTY", new PrintResult.NotPrinted("paper end")),
+			Map.entry("EPTR_COVER_OPEN", new PrintResult.NotPrinted("cover open")),
 			// The printer may have printed part or all of the ticket.
-			Map.entry("EPTR_CUTTER", new Result.Unclear("cutter error" + CHECK)),
-			Map.entry("EPTR_MECHANICAL", new Result.Unclear("mechanical error" + CHECK)),
-			Map.entry("EPTR_AUTOMATICAL", new Result.Unclear("printer error (automatic recovery)" + CHECK)),
-			Map.entry("EPTR_UNRECOVERABLE", new Result.Unclear("printer error (unrecoverable)" + CHECK)),
-			Map.entry("PrintSystemError", new Result.Unclear("print system error" + CHECK)),
-			Map.entry("EX_BADPORT", new Result.Unclear("printer port error" + CHECK)),
-			Map.entry("EX_TIMEOUT", new Result.Unclear("printer timeout" + CHECK)),
-			Map.entry("EX_SPOOLER", new Result.Unclear("printer spooler error" + CHECK)),
-			Map.entry("EX_ENPC_TIMEOUT", new Result.Unclear("printer timeout" + CHECK)),
+			Map.entry("EPTR_CUTTER", new PrintResult.Unclear("cutter error" + CHECK)),
+			Map.entry("EPTR_MECHANICAL", new PrintResult.Unclear("mechanical error" + CHECK)),
+			Map.entry("EPTR_AUTOMATICAL", new PrintResult.Unclear("printer error (automatic recovery)" + CHECK)),
+			Map.entry("EPTR_UNRECOVERABLE", new PrintResult.Unclear("printer error (unrecoverable)" + CHECK)),
+			Map.entry("PrintSystemError", new PrintResult.Unclear("print system error" + CHECK)),
+			Map.entry("EX_BADPORT", new PrintResult.Unclear("printer port error" + CHECK)),
+			Map.entry("EX_TIMEOUT", new PrintResult.Unclear("printer timeout" + CHECK)),
+			Map.entry("EX_SPOOLER", new PrintResult.Unclear("printer spooler error" + CHECK)),
+			Map.entry("EX_ENPC_TIMEOUT", new PrintResult.Unclear("printer timeout" + CHECK)),
 			// Rejected before printing because of the configuration or the data.
-			Map.entry("DeviceNotFound", new Result.Failed("device ID not found on the printer")),
-			Map.entry("SchemaError", new Result.Failed("invalid print data")));
+			Map.entry("DeviceNotFound", new PrintResult.Failed("device ID not found on the printer")),
+			Map.entry("SchemaError", new PrintResult.Failed("invalid print data")));
 
 	private final HttpClient http;
 
@@ -106,17 +71,19 @@ public class EposClient {
 
 	private final Duration connectTimeout;
 
-	private final LogoStore logos;
+	private final LogoRasters rasters;
 
-	/** Rasters by logo reference; files are content-addressed and never change, so entries stay valid. */
-	private final Map<String, MonoRaster> rasters = new ConcurrentHashMap<>();
-
+	@Autowired
 	public EposClient(@Value("${pos.printing.connect-timeout:3s}") Duration connectTimeout,
-			@Value("${pos.printing.epos-timeout:10s}") Duration eposTimeout, LogoStore logos) {
+			@Value("${pos.printing.epos-timeout:10s}") Duration eposTimeout, LogoRasters rasters) {
 		this.http = httpClient(connectTimeout);
 		this.eposTimeout = eposTimeout;
 		this.connectTimeout = connectTimeout;
-		this.logos = logos;
+		this.rasters = rasters;
+	}
+
+	public EposClient(Duration connectTimeout, Duration eposTimeout, LogoStore logos) {
+		this(connectTimeout, eposTimeout, new LogoRasters(logos));
 	}
 
 	/** An HTTP client that Epson's web server answers; shared with the printer search (add-printer-discovery). */
@@ -133,6 +100,11 @@ public class EposClient {
 	 * Whether the printer accepts a connection, without printing anything (design D4, baseline). Used to watch idle
 	 * printers.
 	 */
+	@Override
+	public PrinterState status(Printer printer) {
+		return reachable(printer) ? PrinterState.READY : PrinterState.OFFLINE;
+	}
+
 	public boolean reachable(Printer printer) {
 		URI uri = uri(printer);
 		int port = uri.getPort() != -1 ? uri.getPort() : "https".equals(uri.getScheme()) ? 443 : 80;
@@ -145,43 +117,44 @@ public class EposClient {
 		}
 	}
 
-	public Result print(Printer printer, Ticket ticket) {
+	@Override
+	public PrintResult print(Printer printer, Ticket ticket) {
 		HttpRequest request = HttpRequest.newBuilder(uri(printer))
 			// The printer answers within its own timeout; the margin covers the network.
 			.timeout(eposTimeout.plus(eposTimeout.dividedBy(2)))
 			.header("Content-Type", "text/xml; charset=utf-8")
 			.header("SOAPAction", "\"\"")
-			.POST(HttpRequest.BodyPublishers.ofString(envelope(ticket, this::raster), StandardCharsets.UTF_8))
+			.POST(HttpRequest.BodyPublishers.ofString(envelope(ticket, ref -> rasters.raster(ref, printer.paperWidth())), StandardCharsets.UTF_8))
 			.build();
 		HttpResponse<String> response;
 		try {
 			response = http.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
 		}
 		catch (HttpConnectTimeoutException | ConnectException | UnresolvedAddressException ex) {
-			return new Result.NotPrinted(OFFLINE);
+			return new PrintResult.NotPrinted(OFFLINE);
 		}
 		catch (HttpTimeoutException ex) {
-			return new Result.Unclear(NO_ANSWER);
+			return new PrintResult.Unclear(NO_ANSWER);
 		}
 		catch (IOException ex) {
 			// The connection broke after it was opened: the ticket may or may not have printed.
 			return ex.getCause() instanceof ConnectException || ex.getCause() instanceof UnresolvedAddressException
-					? new Result.NotPrinted(OFFLINE) : new Result.Unclear(NO_ANSWER);
+					? new PrintResult.NotPrinted(OFFLINE) : new PrintResult.Unclear(NO_ANSWER);
 		}
 		catch (InterruptedException ex) {
 			Thread.currentThread().interrupt();
-			return new Result.Unclear(NO_ANSWER);
+			return new PrintResult.Unclear(NO_ANSWER);
 		}
 		if (response.statusCode() == 404) {
-			return new Result.Failed("ePOS-Print is not enabled on the printer");
+			return new PrintResult.Failed("ePOS-Print is not enabled on the printer");
 		}
 		if (response.statusCode() != 200) {
-			return new Result.Unclear("printer answered HTTP " + response.statusCode() + CHECK);
+			return new PrintResult.Unclear("printer answered HTTP " + response.statusCode() + CHECK);
 		}
 		return parse(response.body());
 	}
 
-	static Result parse(String body) {
+	static PrintResult parse(String body) {
 		Element answer;
 		try {
 			var factory = DocumentBuilderFactory.newInstance();
@@ -197,13 +170,13 @@ public class EposClient {
 			answer = null;
 		}
 		if (answer == null) {
-			return new Result.Unclear(NO_ANSWER);
+			return new PrintResult.Unclear(NO_ANSWER);
 		}
 		if ("true".equals(answer.getAttribute("success"))) {
-			return new Result.Printed();
+			return new PrintResult.Printed();
 		}
 		String code = answer.getAttribute("code");
-		return CODES.getOrDefault(code, new Result.Unclear("printer error " + code + CHECK));
+		return CODES.getOrDefault(code, new PrintResult.Unclear("printer error " + code + CHECK));
 	}
 
 	URI uri(Printer printer) {
@@ -225,36 +198,9 @@ public class EposClient {
 			<epos-print xmlns="http://www.epson-pos.com/schemas/2011/03/epos-print"></epos-print>\
 			</s:Body></s:Envelope>""";
 
-	/**
-	 * The logo as a mono raster, computed when the job is sent (design D6). Empty, with a warning, if the file is
-	 * missing or unreadable; the ticket then prints without it (design D4).
-	 */
+	/** The logo for 80 mm paper (design D6). */
 	Optional<MonoRaster> raster(String ref) {
-		MonoRaster cached = rasters.get(ref);
-		if (cached != null) {
-			return Optional.of(cached);
-		}
-		byte[] png = logos.read(ref).orElse(null);
-		if (png == null) {
-			log.warn("Logo {} is missing; printing the ticket without it", ref);
-			return Optional.empty();
-		}
-		try {
-			var image = ImageIO.read(new ByteArrayInputStream(png));
-			if (image == null) {
-				throw new IOException("not an image");
-			}
-			MonoRaster raster = MonoRaster.of(image);
-			if (rasters.size() >= 8) {
-				rasters.clear();
-			}
-			rasters.put(ref, raster);
-			return Optional.of(raster);
-		}
-		catch (IOException | RuntimeException ex) {
-			log.warn("Logo {} cannot be read; printing the ticket without it", ref, ex);
-			return Optional.empty();
-		}
+		return rasters.raster(ref, Printer.PaperWidth.MM80);
 	}
 
 	/** The ePOS-Print document of a ticket without image rows (they are skipped). */

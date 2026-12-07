@@ -8,6 +8,47 @@ PrinterCategory _category(dynamic json) => (
   name: json['name'] as String,
 );
 
+/// How a printer is reached (change add-escpos-printers, design D1): Epson
+/// ePOS-Print, ESC/POS over the network, or USB on a device through its print
+/// bridge. A newer server may know more; such values are kept as they are.
+abstract final class PrinterConnection {
+  static const epos = 'epos';
+  static const escpos = 'escpos';
+  static const usb = 'usb';
+
+  static const known = {epos, escpos, usb};
+
+  /// The port of ESC/POS network printers unless set otherwise.
+  static const defaultEscposPort = 9100;
+
+  static String label(String connection) => switch (connection) {
+    epos => 'Epson ePOS-Print',
+    escpos => 'ESC/POS in the network',
+    usb => 'USB on a device',
+    _ => connection,
+  };
+}
+
+/// A USB printer as the device reports it; [serial] is null on printers
+/// without one.
+typedef UsbIdentity = ({int vendorId, int productId, String? serial});
+
+UsbIdentity? usbIdentityFromJson(Object? json) => json is Map<String, dynamic>
+    ? (vendorId: json['vendorId'] as int, productId: json['productId'] as int, serial: json['serial'] as String?)
+    : null;
+
+Map<String, dynamic> usbIdentityToJson(UsbIdentity usb) => {
+  'vendorId': usb.vendorId,
+  'productId': usb.productId,
+  'serial': usb.serial,
+};
+
+/// "36FC:8002" plus the serial, if any.
+String usbIdentityLabel(UsbIdentity usb) {
+  String hex(int v) => v.toRadixString(16).toUpperCase().padLeft(4, '0');
+  return '${hex(usb.vendorId)}:${hex(usb.productId)}${usb.serial == null ? '' : ' · ${usb.serial}'}';
+}
+
 class PrinterData {
   PrinterData({
     required this.id,
@@ -15,18 +56,28 @@ class PrinterData {
     required this.address,
     required this.deviceId,
     required this.active,
+    this.connection = PrinterConnection.epos,
+    this.port,
+    this.paperWidth = 80,
+    this.usb,
     this.printsTickets = false,
     this.printsReceipts = false,
     this.categories = const [],
     this.status = 'unknown',
+    this.statusDetail,
     this.stations = const [],
   });
 
   factory PrinterData.fromJson(Map<String, dynamic> json) => PrinterData(
     id: json['id'] as int,
     name: json['name'] as String,
-    address: json['address'] as String,
-    deviceId: json['deviceId'] as String,
+    address: json['address'] as String? ?? '',
+    deviceId: json['deviceId'] as String? ?? 'local_printer',
+    connection: json['connection'] as String? ?? PrinterConnection.epos,
+    port: json['port'] as int?,
+    paperWidth: json['paperWidth'] as int? ?? 80,
+    usb: usbIdentityFromJson(json['usb']),
+    statusDetail: json['statusDetail'] as String?,
     printsTickets: json['printsTickets'] as bool? ?? false,
     printsReceipts: json['printsReceipts'] as bool? ?? false,
     categories: [
@@ -47,8 +98,24 @@ class PrinterData {
 
   final int id;
   final String name;
+
+  /// The network address; empty for a USB printer.
   final String address;
   final String deviceId;
+
+  /// See [PrinterConnection]; a value this app does not know is kept.
+  final String connection;
+
+  /// The TCP port of an ESC/POS network printer.
+  final int? port;
+
+  /// 80 or 58 (mm).
+  final int paperWidth;
+
+  /// The USB printer on the paired device.
+  final UsbIdentity? usb;
+
+  bool get isUsb => connection == PrinterConnection.usb;
 
   /// Prints the lines of [categories] (change printer-category-routing).
   final bool printsTickets;
@@ -63,6 +130,9 @@ class PrinterData {
   /// The printer's last known state: ready, offline, paper end, ... or unknown.
   final String status;
 
+  /// Explains [status], e.g. "print bridge not connected".
+  final String? statusDetail;
+
   /// Stations showing this printer and when each last asked for its tickets,
   /// so a station tablet that went to sleep is noticed.
   final List<({String name, DateTime? lastSeenAt})> stations;
@@ -75,6 +145,9 @@ class PrinterData {
 enum FoundState {
   ready,
   eposOff,
+
+  /// An ESC/POS printer answering on port 9100 (change add-escpos-printers).
+  escposReady,
   notAnswering,
   notEpson,
   other;
@@ -82,6 +155,7 @@ enum FoundState {
   static FoundState parse(Object? value) => switch (value) {
     'READY' => ready,
     'EPOS_OFF' => eposOff,
+    'ESCPOS_READY' => escposReady,
     'NO_ANSWER' => notAnswering,
     'NOT_EPSON' => notEpson,
     _ => other,
@@ -115,8 +189,8 @@ class FoundPrinter {
 
   final FoundState state;
 
-  /// ePOS-Print answers, so the printer can be added.
-  bool get ready => state == FoundState.ready;
+  /// ePOS-Print or ESC/POS answers, so the printer can be added.
+  bool get ready => state == FoundState.ready || state == FoundState.escposReady;
 
   /// Why an ePOS answer was not a plain success, e.g. another device ID.
   final String? hint;
@@ -237,6 +311,8 @@ class PrintersApi {
     for (final c in await _api.get('/admin/categories') as List) _category(c),
   ];
 
+  /// [connection], [port], [paperWidth], and [usb] are only sent when set, so
+  /// an edit keeps what this app does not know (change add-escpos-printers).
   Map<String, dynamic> _body(
     String name,
     String address,
@@ -244,8 +320,12 @@ class PrintersApi {
     bool printsTickets,
     bool printsReceipts,
     List<int> categoryIds,
-    bool active,
-  ) => {
+    bool active, {
+    String? connection,
+    int? port,
+    int? paperWidth,
+    UsbIdentity? usb,
+  }) => {
     'name': name,
     'address': address,
     'deviceId': deviceId,
@@ -253,9 +333,16 @@ class PrintersApi {
     'printsReceipts': printsReceipts,
     'categoryIds': categoryIds,
     'active': active,
+    'connection': ?connection,
+    'port': ?port,
+    'paperWidth': ?paperWidth,
+    if (usb != null) 'usb': usbIdentityToJson(usb),
   };
 
-  Future<void> create({
+  /// Adds the printer and returns the server's answer; for a USB printer it
+  /// holds the `bridgeToken` for this device (change add-escpos-printers,
+  /// design D4).
+  Future<Map<String, dynamic>> create({
     required String name,
     required String address,
     required String deviceId,
@@ -263,18 +350,29 @@ class PrintersApi {
     required bool printsReceipts,
     required List<int> categoryIds,
     required bool active,
-  }) => _api.post(
-    '/admin/printers',
-    _body(
-      name,
-      address,
-      deviceId,
-      printsTickets,
-      printsReceipts,
-      categoryIds,
-      active,
-    ),
-  );
+    String? connection,
+    int? port,
+    int? paperWidth,
+    UsbIdentity? usb,
+  }) async =>
+      await _api.post(
+            '/admin/printers',
+            _body(
+              name,
+              address,
+              deviceId,
+              printsTickets,
+              printsReceipts,
+              categoryIds,
+              active,
+              connection: connection,
+              port: port,
+              paperWidth: paperWidth,
+              usb: usb,
+            ),
+          )
+          as Map<String, dynamic>? ??
+      const {};
 
   /// Saves the printer. Deactivating a printer with open tickets needs
   /// [openTickets]; without it nothing is saved and the server's question is
@@ -288,6 +386,10 @@ class PrintersApi {
     required bool printsReceipts,
     required List<int> categoryIds,
     required bool active,
+    String? connection,
+    int? port,
+    int? paperWidth,
+    UsbIdentity? usb,
     OpenTicketsChoice? openTickets,
   }) => _askingForOpenTickets(
     () => _api.put('/admin/printers/$id', {
@@ -299,6 +401,10 @@ class PrintersApi {
         printsReceipts,
         categoryIds,
         active,
+        connection: connection,
+        port: port,
+        paperWidth: paperWidth,
+        usb: usb,
       ),
       if (openTickets != null) 'openTickets': openTickets.toJson(),
     }),
@@ -342,6 +448,14 @@ class PrintersApi {
         ? ''
         : '?openTickets=${openTickets.action}${openTickets.target == null ? '' : '&target=${openTickets.target}'}';
     return _askingForOpenTickets(() => _api.delete('/admin/printers/$id$query'));
+  }
+
+  /// Pairs the USB printer with this device ([usb]: the printer as this
+  /// device sees it) and returns the new bridge token; the previously paired
+  /// device stops printing it (change add-escpos-printers, design D4).
+  Future<String> pair(int id, UsbIdentity usb) async {
+    final json = await _api.post('/admin/printers/$id/pair', {'usb': usbIdentityToJson(usb)}) as Map<String, dynamic>;
+    return json['bridgeToken'] as String;
   }
 
   /// Prints a test ticket now. Returns null on success, else the printer's

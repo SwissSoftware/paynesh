@@ -8,17 +8,18 @@ import org.springframework.stereotype.Component;
 
 import ch.paynesh.pos.common.Money;
 import ch.paynesh.pos.common.VatRates;
+import ch.paynesh.pos.printing.Printer;
 import ch.paynesh.pos.printing.Ticket;
 
 /**
- * The invoice as a receipt on 80 mm paper, in German (spec ticket-printing, "Receipt content"; add-salon-mode design
+ * The invoice as a receipt on 80 or 58 mm paper (change add-escpos-printers, design D2), in German (spec ticket-printing, "Receipt content"; add-salon-mode design
  * D8). Rendered only from the stored invoice, so a copy shows exactly the same content plus its marker.
  */
 @Component
 public class ReceiptRenderer {
 
 	/** Characters per line at normal size on 80 mm paper. */
-	static final int WIDTH = 48;
+	static final int WIDTH = Printer.PaperWidth.MM80.columns();
 
 	private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("dd.MM.yyyy");
 
@@ -28,9 +29,18 @@ public class ReceiptRenderer {
 		this.zone = zone;
 	}
 
-	/** {@code copy} adds "KOPIE"; a cancelled invoice is always marked "STORNIERT". */
+	/** The receipt on 80 mm paper. */
 	public Ticket render(Invoice invoice, boolean copy) {
-		var t = Ticket.builder();
+		return render(invoice, copy, Printer.PaperWidth.MM80);
+	}
+
+	/**
+	 * {@code copy} adds "KOPIE"; a cancelled invoice is always marked "STORNIERT". No row is longer than the
+	 * {@code paper}'s columns (large rows: half of them); longer texts continue on the next row.
+	 */
+	public Ticket render(Invoice invoice, boolean copy, Printer.PaperWidth paper) {
+		var t = new Rows(Ticket.builder(paper));
+		int width = paper.columns();
 		if (copy) {
 			t.large("*** KOPIE ***");
 		}
@@ -72,7 +82,7 @@ public class ReceiptRenderer {
 		}
 		t.separator();
 		for (Invoice.Line l : invoice.lines()) {
-			t.normal(columns(l.qty() + " x " + l.name(), Money.format(l.amountRappen())));
+			t.normal(columns(l.qty() + " x " + l.name(), Money.format(l.amountRappen()), width));
 			if (l.qty() > 1) {
 				t.normal("    à " + Money.format(l.unitPriceRappen()));
 			}
@@ -81,14 +91,14 @@ public class ReceiptRenderer {
 			}
 		}
 		t.separator();
-		t.large(columns("Total CHF", Money.format(invoice.totalRappen()), WIDTH / 2));
+		t.large(columns("Total CHF", Money.format(invoice.totalRappen()), width / 2));
 		if (invoice.vatEnabled()) {
 			t.normal("");
 			t.normal("MWST-Nr. " + invoice.vatUid());
-			t.normal(table("Satz", "Netto", "MWST", "Brutto"));
+			t.normal(table("Satz", "Netto", "MWST", "Brutto", width));
 			for (Vat.Row v : invoice.vat()) {
 				t.normal(table(VatRates.format(v.ratePermille()) + "%", Money.format(v.netRappen()),
-						Money.format(v.vatRappen()), Money.format(v.grossRappen())));
+						Money.format(v.vatRappen()), Money.format(v.grossRappen()), width));
 			}
 		}
 		if (invoice.status() == Invoice.Status.CANCELLED) {
@@ -119,8 +129,55 @@ public class ReceiptRenderer {
 		return l + " ".repeat(width - l.length() - right.length()) + right;
 	}
 
-	private static String table(String rate, String net, String vat, String gross) {
-		return pad(rate, 9, false) + pad(net, 13, true) + pad(vat, 13, true) + pad(gross, 13, true);
+	/** Rate, net, VAT, and gross in columns of 9/13/13/13 characters (80 mm) or 5/9/9/9 (58 mm). */
+	private static String table(String rate, String net, String vat, String gross, int width) {
+		int first = width >= 48 ? 9 : 5;
+		int other = (width - first) / 3;
+		return pad(rate, first, false) + pad(net, other, true) + pad(vat, other, true) + pad(gross, other, true);
+	}
+
+	/** Splits {@code text} into rows of at most {@code width} characters, at spaces where possible. */
+	static java.util.List<String> wrap(String text, int width) {
+		java.util.List<String> rows = new java.util.ArrayList<>();
+		String rest = text;
+		while (rest.length() > width) {
+			int cut = rest.lastIndexOf(' ', width);
+			if (cut <= 0) {
+				rows.add(rest.substring(0, width));
+				rest = rest.substring(width);
+			}
+			else {
+				rows.add(rest.substring(0, cut));
+				rest = rest.substring(cut + 1);
+			}
+		}
+		rows.add(rest);
+		return rows;
+	}
+
+	/** Adds text rows wrapped to the paper: normal rows to its columns, large rows to half of them. */
+	private record Rows(Ticket.Builder t) {
+
+		void normal(String text) {
+			wrap(text, t.columns()).forEach(t::normal);
+		}
+
+		void large(String text) {
+			wrap(text, t.columns() / 2).forEach(t::large);
+		}
+
+		void image(String ref) {
+			t.image(ref);
+		}
+
+		void separator() {
+			t.separator();
+		}
+
+		Ticket build() {
+			return t.build();
+		}
+
 	}
 
 	private static String pad(String s, int width, boolean right) {

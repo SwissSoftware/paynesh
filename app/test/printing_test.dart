@@ -359,6 +359,92 @@ void main() {
       },
     );
 
+    group('connections (change add-escpos-printers)', () {
+      Future<void> choose(WidgetTester tester, Key field, String option) async {
+        await tester.tap(find.byKey(field));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(option).last);
+        await tester.pumpAndSettle();
+      }
+
+      testWidgets('an admin adds an ESC/POS network printer on 58 mm paper', (tester) async {
+        final (app, _, _) = await start(tester, admin: true);
+        await open(tester, 'Printers');
+        await tester.tap(find.byKey(const Key('printer-add')));
+        await tester.pumpAndSettle();
+
+        expect(find.byKey(const Key('printer-device-id')), findsOneWidget);
+        expect(find.byKey(const Key('printer-port')), findsNothing);
+        await tester.tap(find.byKey(const Key('printer-connection')));
+        await tester.pumpAndSettle();
+        expect(find.text('USB on a device'), findsNothing);
+        await tester.tap(find.text('ESC/POS in the network').last);
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('printer-device-id')), findsNothing);
+        expect(tester.widget<TextField>(find.byKey(const Key('printer-port'))).controller!.text, '9100');
+        await tester.enterText(find.byKey(const Key('printer-name')), 'Bar');
+        await tester.enterText(find.byKey(const Key('printer-address')), '192.168.1.120');
+        await choose(tester, const Key('printer-paper-width'), '58 mm (32 characters)');
+        await tester.tap(find.byKey(const Key('printer-save')));
+        await tester.pumpAndSettle();
+
+        final bar = app.backend.printers.single;
+        expect((bar['connection'], bar['port'], bar['paperWidth']), ('escpos', 9100, 58));
+        expect(
+          tester.widget<Text>(find.byKey(const Key('printer-info-Bar'))).data,
+          contains('192.168.1.120:9100 · ESC/POS · 58 mm'),
+        );
+      });
+
+      testWidgets('a USB printer shows its device and bridge status and keeps its connection when edited', (
+        tester,
+      ) async {
+        final (app, _, _) = await start(tester, admin: true);
+        app.backend.addPrinter(
+          'Counter',
+          connection: 'usb',
+          address: null,
+          usb: {'vendorId': 0x36FC, 'productId': 0x8002, 'serial': null},
+          status: 'offline',
+          statusDetail: 'print bridge not connected',
+        );
+        await open(tester, 'Printers');
+
+        expect(
+          tester.widget<Text>(find.byKey(const Key('printer-info-Counter'))).data,
+          contains('USB on a device · 36FC:8002'),
+        );
+        expect(find.text('Status: offline: print bridge not connected'), findsOneWidget);
+
+        await tester.tap(find.byKey(const Key('printer-Counter')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('printer-address')), findsNothing);
+        expect(find.byKey(const Key('printer-usb')), findsOneWidget);
+        await tester.tap(find.byKey(const Key('printer-save')));
+        await tester.pumpAndSettle();
+
+        final counter = app.backend.printers.single;
+        expect(counter['connection'], 'usb');
+        expect(counter['usb'], {'vendorId': 0x36FC, 'productId': 0x8002, 'serial': null});
+      });
+
+      testWidgets('a connection of a newer app is kept when editing', (tester) async {
+        final (app, _, _) = await start(tester, admin: true);
+        app.backend.addPrinter('Bar', connection: 'serial', port: 3);
+        await open(tester, 'Printers');
+
+        await tester.tap(find.byKey(const Key('printer-Bar')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('printer-connection-unknown')), findsOneWidget);
+        await tester.enterText(find.byKey(const Key('printer-name')), 'Bar 2');
+        await tester.tap(find.byKey(const Key('printer-save')));
+        await tester.pumpAndSettle();
+
+        final bar = app.backend.printers.single;
+        expect((bar['name'], bar['connection'], bar['port']), ('Bar 2', 'serial', 3));
+      });
+    });
+
     group('address warnings', () {
       Future<void> enterAddress(WidgetTester tester, String address) async {
         await tester.enterText(
@@ -495,13 +581,36 @@ void main() {
         expect(find.byKey(const Key('printer-Kitchen')), findsOneWidget);
       });
 
+      testWidgets('adding a found ESC/POS printer fills in connection, address, and port 9100', (tester) async {
+        final (app, _, _) = await start(tester, admin: true);
+        app.backend.foundPrinters['192.168.1'] = [
+          {'address': '192.168.1.120', 'state': 'ESCPOS_READY'},
+        ];
+        await open(tester, 'Printers');
+        await openSearch(tester);
+
+        expect(find.text('ESC/POS ready (port 9100)'), findsOneWidget);
+        await tester.tap(find.byKey(const Key('printer-found-add-192.168.1.120')));
+        await tester.pumpAndSettle();
+
+        expect(find.text('ESC/POS in the network'), findsOneWidget);
+        expect(tester.widget<TextField>(find.byKey(const Key('printer-address'))).controller!.text, '192.168.1.120');
+        expect(tester.widget<TextField>(find.byKey(const Key('printer-port'))).controller!.text, '9100');
+        await tester.enterText(find.byKey(const Key('printer-name')), 'Bar');
+        await tester.tap(find.byKey(const Key('printer-save')));
+        await tester.pumpAndSettle();
+
+        final bar = app.backend.printers.last;
+        expect((bar['connection'], bar['address'], bar['port']), ('escpos', '192.168.1.120', 9100));
+      });
+
       testWidgets('an empty result says so', (tester) async {
         final (_, _, _) = await start(tester, admin: true);
         await open(tester, 'Printers');
 
         await openSearch(tester);
 
-        expect(find.text('No Epson printers found in 192.168.1.x.'), findsOneWidget);
+        expect(find.text('No printers found in 192.168.1.x.'), findsOneWidget);
       });
 
       testWidgets('an unknown device network asks for the network, and an entered one is sent', (tester) async {

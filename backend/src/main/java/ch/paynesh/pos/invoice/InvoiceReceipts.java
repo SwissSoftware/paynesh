@@ -34,7 +34,7 @@ public class InvoiceReceipts {
 
 	/** Queues the receipt of a newly issued invoice; called inside the issuing transaction. */
 	void issued(Invoice invoice) {
-		printJobs.queueReceipt(invoice.id(), PrintJob.Kind.NORMAL, renderer.render(invoice, false),
+		printJobs.queueReceipt(invoice.id(), PrintJob.Kind.NORMAL, paper -> renderer.render(invoice, false, paper),
 				invoice.lines().size());
 	}
 
@@ -50,7 +50,7 @@ public class InvoiceReceipts {
 			throw ApiException.conflict("The receipt is still being printed");
 		}
 		printJobs.resolveUnclearReceipts(invoiceId);
-		return printJobs.queueReceipt(invoiceId, PrintJob.Kind.COPY, renderer.render(invoice, true),
+		return printJobs.queueReceipt(invoiceId, PrintJob.Kind.COPY, paper -> renderer.render(invoice, true, paper),
 				invoice.lines().size());
 	}
 

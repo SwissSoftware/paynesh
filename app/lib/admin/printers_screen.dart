@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../api/api_client.dart';
+import '../bridge/bridge_store.dart';
+import '../bridge/usb_printer_port.dart';
 import '../orders/order_history_screen.dart' show formatTime;
 import 'printers_api.dart';
 
@@ -10,9 +12,28 @@ import 'printers_api.dart';
 /// several printers, and categories without a printer are not printed
 /// (change printer-category-routing).
 class PrintersScreen extends StatefulWidget {
-  const PrintersScreen({super.key, required this.api, this.receipts = true, this.openUrl});
+  const PrintersScreen({
+    super.key,
+    required this.api,
+    this.receipts = true,
+    this.openUrl,
+    this.usbPort,
+    this.bridgeStore,
+    this.onOpenBridge,
+  });
 
   final PrintersApi api;
+
+  /// The USB printers of this device; the platform's by default (change
+  /// add-escpos-printers, design D9).
+  final UsbPrinterPort? usbPort;
+
+  /// The bridge tokens of this device; the platform's by default.
+  final BridgeStore? bridgeStore;
+
+  /// Opens the Print bridge screen; "Open print bridge" is shown when set and
+  /// this device has a paired printer (design D10).
+  final VoidCallback? onOpenBridge;
 
   /// Opens a printer's web configuration; the system browser by default.
   final Future<bool> Function(Uri url)? openUrl;
@@ -32,11 +53,155 @@ class _PrintersScreenState extends State<PrintersScreen> {
   bool _direct = true;
   String? _error;
   int? _testing;
+  late final UsbPrinterPort _port = widget.usbPort ?? UsbPrinterPort.forPlatform();
+  late final BridgeStore _store = widget.bridgeStore ?? BridgeStore.forPlatform();
+
+  /// The USB printers connected to this device, and the printers paired here.
+  List<UsbPrinterDevice> _devices = const [];
+  List<PairedPrinter> _paired = const [];
 
   @override
   void initState() {
     super.initState();
     _load();
+    _loadUsb();
+  }
+
+  Future<void> _loadUsb() async {
+    List<UsbPrinterDevice> devices = const [];
+    List<PairedPrinter> paired = const [];
+    try {
+      if (_port.supported) devices = await _port.list();
+    } catch (_) {}
+    try {
+      paired = await _store.list();
+    } catch (_) {}
+    if (mounted) {
+      setState(() {
+        _devices = devices;
+        _paired = paired;
+      });
+    }
+  }
+
+  void _say(String message) {
+    if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  /// The browser's chooser on web; on Android every connected printer is
+  /// listed already.
+  Future<void> _requestUsb() async {
+    final device = await _port.requestNew();
+    if (device == null || !mounted) return;
+    await _loadUsb();
+    await _addUsb(device);
+  }
+
+  Future<void> _addUsb(UsbPrinterDevice device) => _openForm(null, null, (
+    connection: PrinterConnection.usb,
+    port: null,
+    usb: device.identity,
+  ));
+
+  /// A USB printer of this device for "Pair again": the browser's chooser,
+  /// the only connected one, or one picked from a list.
+  Future<UsbPrinterDevice?> _chooseUsb() async {
+    if (_port.chooser) return _port.requestNew();
+    final devices = await _port.list();
+    if (devices.isEmpty) {
+      _say('No USB printer is connected to this device');
+      return null;
+    }
+    if (devices.length == 1 || !mounted) return devices.first;
+    return showDialog<UsbPrinterDevice>(
+      context: context,
+      builder: (context) => SimpleDialog(
+        title: const Text('Which USB printer?'),
+        children: [
+          for (final (i, d) in devices.indexed)
+            SimpleDialogOption(
+              key: Key('usb-choose-$i'),
+              onPressed: () => Navigator.pop(context, d),
+              child: Text('${d.name} · ${usbIdentityLabel(d.identity)}'),
+            ),
+        ],
+      ),
+    );
+  }
+
+  /// Pairs [printer] with this device; the device it was paired with stops
+  /// printing it (spec print-bridge "Pair again on another device").
+  Future<bool> _pairAgain(PrinterData printer) async {
+    final device = await _chooseUsb();
+    if (device == null) return false;
+    try {
+      final token = await widget.api.pair(printer.id, device.identity);
+      await _store.save(PairedPrinter(printerId: printer.id, name: printer.name, token: token, usb: device.identity));
+    } on ApiError catch (e) {
+      _say(e.message);
+      return false;
+    }
+    _say('${printer.name} is paired with this device');
+    await _loadUsb();
+    return true;
+  }
+
+  bool _pairedHere(int printerId) => _paired.any((p) => p.printerId == printerId);
+
+  /// "USB printers on this device" (design D9), or why there are none.
+  List<Widget> _usbSection() {
+    if (!_port.supported) {
+      return [
+        ListTile(
+          key: const Key('usb-unsupported'),
+          leading: const Icon(Icons.usb_off),
+          title: const Text('USB printers'),
+          subtitle: Text(_port.unsupportedHint),
+        ),
+      ];
+    }
+    return [
+      ListTile(
+        key: const Key('usb-section'),
+        leading: const Icon(Icons.usb),
+        title: const Text('USB printers on this device'),
+        subtitle: _devices.isEmpty ? const Text('No USB printer connected or allowed yet') : null,
+        trailing: _port.chooser
+            ? TextButton(
+                key: const Key('usb-request'),
+                onPressed: _requestUsb,
+                child: const Text('USB printer on this device'),
+              )
+            : null,
+      ),
+      for (final (i, d) in _devices.indexed)
+        ListTile(
+          key: Key('usb-device-$i'),
+          contentPadding: const EdgeInsets.only(left: 56, right: 16),
+          title: Text(d.name),
+          subtitle: Text(
+            [
+              usbIdentityLabel(d.identity),
+              for (final p in _paired)
+                if (usbMatches(d.identity, p.usb)) 'Paired: ${p.name}',
+            ].join(' · '),
+          ),
+          trailing: TextButton(key: Key('usb-add-$i'), onPressed: () => _addUsb(d), child: const Text('Add')),
+        ),
+      if (_paired.isNotEmpty && widget.onOpenBridge != null)
+        Padding(
+          padding: const EdgeInsets.only(left: 56),
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              key: const Key('open-bridge'),
+              onPressed: widget.onOpenBridge,
+              icon: const Icon(Icons.print_outlined),
+              label: const Text('Open print bridge'),
+            ),
+          ),
+        ),
+    ];
   }
 
   Future<void> _load() async {
@@ -55,7 +220,11 @@ class _PrintersScreenState extends State<PrintersScreen> {
     }
   }
 
-  Future<void> _openForm([PrinterData? printer, String? address]) async {
+  Future<void> _openForm([
+    PrinterData? printer,
+    String? address,
+    ({String connection, int? port, UsbIdentity? usb})? prefill,
+  ]) async {
     final saved = await showDialog<bool>(
       context: context,
       builder: (_) => _PrinterFormDialog(
@@ -64,22 +233,39 @@ class _PrintersScreenState extends State<PrintersScreen> {
         printers: _printers ?? const [],
         receipts: widget.receipts,
         address: address,
+        connection: prefill?.connection,
+        port: prefill?.port,
+        usb: prefill?.usb,
+        bridgeStore: _store,
+        onPairAgain: printer != null && printer.isUsb && _port.supported ? () => _pairAgain(printer) : null,
       ),
     );
-    if (saved == true) await _load();
+    if (saved == true) {
+      await _load();
+      await _loadUsb();
+    }
   }
 
   /// Searches the network for printers; "Add" on a found printer opens the
   /// printer form with its address (change add-printer-discovery).
   Future<void> _search() async {
-    final address = await showDialog<String>(
+    final found = await showDialog<FoundPrinter>(
       context: context,
       builder: (_) => _SearchDialog(
         api: widget.api,
         openUrl: widget.openUrl ?? (url) => launchUrl(url, webOnlyWindowName: '_blank'),
       ),
     );
-    if (address != null && mounted) await _openForm(null, address);
+    if (found == null || !mounted) return;
+    if (found.state == FoundState.escposReady) {
+      await _openForm(null, printerHost(found.address).replaceFirst(RegExp(r':\d+$'), ''), (
+        connection: PrinterConnection.escpos,
+        port: PrinterConnection.defaultEscposPort,
+        usb: null,
+      ));
+    } else {
+      await _openForm(null, found.address);
+    }
   }
 
   Future<void> _test(PrinterData printer) async {
@@ -140,6 +326,7 @@ class _PrintersScreenState extends State<PrintersScreen> {
                       'Tickets wait until a device in the restaurant prints them.',
                     ),
                   ),
+                ..._usbSection(),
                 if (_unprinted.isNotEmpty)
                   ListTile(
                     key: const Key('printer-unprinted'),
@@ -169,16 +356,17 @@ class _PrintersScreenState extends State<PrintersScreen> {
                       children: [
                         Text(
                           [
-                            '${p.address} · ${p.deviceId}${p.active ? '' : ' · inactive'}',
+                            '${_where(p)}${p.active ? '' : ' · inactive'}',
+                            if (p.isUsb && _pairedHere(p.id)) 'Paired with this device',
                             _prints(p),
                             for (final s in p.stations)
                               '${s.name}: ${s.lastSeenAt == null ? 'never connected' : 'last seen ${formatTime(s.lastSeenAt!)}'}',
                           ].join('\n'),
                           key: Key('printer-info-${p.name}'),
                         ),
-                        if (p.active && _direct)
+                        if (p.active && (_direct || p.isUsb))
                           Text(
-                            'Status: ${p.status}',
+                            'Status: ${p.status}${p.statusDetail == null ? '' : ': ${p.statusDetail}'}',
                             key: Key('printer-status-${p.name}'),
                             style: _statusStyle(context, p.status),
                           ),
@@ -186,7 +374,7 @@ class _PrintersScreenState extends State<PrintersScreen> {
                     ),
                     isThreeLine: true,
                     onTap: () => _openForm(p),
-                    trailing: !_direct
+                    trailing: !_direct && !p.isUsb
                         ? null
                         : TextButton.icon(
                             key: Key('printer-test-${p.name}'),
@@ -235,6 +423,19 @@ bool isPublicIpv4(String address) {
   return !private;
 }
 
+/// Where the printer is: "192.168.1.50 · local_printer" (Epson),
+/// "192.168.1.120:9100 · ESC/POS", or "USB on a device · 36FC:8002", plus the
+/// paper width when it is not 80 mm.
+String _where(PrinterData p) {
+  final where = switch (p.connection) {
+    PrinterConnection.epos => '${p.address} · ${p.deviceId}',
+    PrinterConnection.escpos => '${p.address}:${p.port ?? PrinterConnection.defaultEscposPort} · ESC/POS',
+    PrinterConnection.usb => ['USB on a device', if (p.usb != null) usbIdentityLabel(p.usb!)].join(' · '),
+    _ => [PrinterConnection.label(p.connection), if (p.address.isNotEmpty) p.address].join(' · '),
+  };
+  return p.paperWidth == 80 ? where : '$where · ${p.paperWidth} mm';
+}
+
 /// "Tickets: Pizza, Dessert · Receipts", or "Prints nothing".
 String _prints(PrinterData p) {
   final parts = [
@@ -252,7 +453,27 @@ class _PrinterFormDialog extends StatefulWidget {
     required this.printers,
     required this.receipts,
     this.address,
+    this.connection,
+    this.port,
+    this.usb,
+    this.bridgeStore,
+    this.onPairAgain,
   });
+
+  /// Keeps the bridge token of a new USB printer on this device.
+  final BridgeStore? bridgeStore;
+
+  /// Pairs the USB printer with this device; true when paired.
+  final Future<bool> Function()? onPairAgain;
+
+  /// The connection of a new printer found by the search or on this device.
+  final String? connection;
+
+  /// The port of a new ESC/POS printer found by the search.
+  final int? port;
+
+  /// The USB printer on this device that a new USB printer is paired with.
+  final UsbIdentity? usb;
 
   /// All printers, for the address warnings and the open-ticket targets.
   final List<PrinterData> printers;
@@ -277,12 +498,38 @@ class _PrinterFormDialogState extends State<_PrinterFormDialog> {
   late bool _printsReceipts = widget.printer?.printsReceipts ?? false;
   late final Set<int> _categoryIds = {for (final c in widget.printer?.categories ?? const []) c.id};
   late bool _active = widget.printer?.active ?? true;
+  late String _connection = widget.printer?.connection ?? widget.connection ?? PrinterConnection.epos;
+  late final _port = TextEditingController(
+    text: '${widget.printer?.port ?? widget.port ?? PrinterConnection.defaultEscposPort}',
+  );
+  late int _paperWidth = widget.printer?.paperWidth ?? 80;
   List<PrinterCategory>? _categories;
   Map<String, String> _fieldErrors = {};
   String? _error;
   bool _busy = false;
 
   bool get _isNew => widget.printer == null;
+
+  /// The connection a newer server reported, which this app cannot edit; it
+  /// is left as it is when saving.
+  bool get _unknownConnection => !PrinterConnection.known.contains(_connection);
+
+  /// The USB printer of a USB connection: chosen on this device, or saved.
+  UsbIdentity? get _usb => widget.usb ?? widget.printer?.usb;
+
+  /// USB is offered only for a printer paired on a device (design D9): a new
+  /// one chosen in "USB printers on this device", or one that already is USB.
+  bool get _usbAvailable => widget.usb != null || widget.printer?.isUsb == true;
+
+  /// The connection, port, and USB identity to send, or nulls to keep them.
+  ({String? connection, int? port, UsbIdentity? usb}) get _connectionFields {
+    if (_unknownConnection) return (connection: null, port: null, usb: null);
+    return (
+      connection: _connection,
+      port: _connection == PrinterConnection.escpos ? int.tryParse(_port.text.trim()) : null,
+      usb: _connection == PrinterConnection.usb ? widget.usb : null,
+    );
+  }
 
   @override
   void initState() {
@@ -292,7 +539,7 @@ class _PrinterFormDialogState extends State<_PrinterFormDialog> {
   }
 
   /// The form fields that show their own server error.
-  static const _formFields = {'name', 'address', 'deviceId', 'categoryIds'};
+  static const _formFields = {'name', 'address', 'deviceId', 'categoryIds', 'port', 'paperWidth', 'connection'};
 
   /// Asks what happens to the printer's open tickets; null when cancelled
   /// (change redirect-open-tickets, design D7).
@@ -365,6 +612,11 @@ class _PrinterFormDialogState extends State<_PrinterFormDialog> {
         choice = await _chooseOpenTickets(asked, deleting: true);
         if (choice == null) return;
       }
+      try {
+        if (printer.isUsb) await widget.bridgeStore?.remove(printer.id);
+      } catch (_) {
+        // A token left behind only fails with 401 and is removed by the bridge.
+      }
       if (mounted) Navigator.pop(context, true);
     } on ApiError catch (e) {
       if (mounted) setState(() => _error = e.message);
@@ -373,15 +625,20 @@ class _PrinterFormDialogState extends State<_PrinterFormDialog> {
     }
   }
 
+  Future<void> _pairAgain() async {
+    if (await widget.onPairAgain!() && mounted) Navigator.pop(context, true);
+  }
+
   Future<void> _save() async {
     setState(() {
       _busy = true;
       _error = null;
       _fieldErrors = {};
     });
+    final c = _connectionFields;
     try {
       if (_isNew) {
-        await widget.api.create(
+        final saved = await widget.api.create(
           name: _name.text.trim(),
           address: _address.text.trim(),
           deviceId: _deviceId.text.trim(),
@@ -389,7 +646,18 @@ class _PrinterFormDialogState extends State<_PrinterFormDialog> {
           printsReceipts: _printsReceipts,
           categoryIds: _categoryIds.toList(),
           active: _active,
+          connection: c.connection,
+          port: c.port,
+          paperWidth: _paperWidth,
+          usb: c.usb,
         );
+        // A new USB printer is paired with this device (design D4).
+        final token = saved['bridgeToken'];
+        if (token is String && c.usb != null) {
+          await widget.bridgeStore?.save(
+            PairedPrinter(printerId: saved['id'] as int, name: _name.text.trim(), token: token, usb: c.usb!),
+          );
+        }
       } else {
         OpenTicketsChoice? choice;
         while (true) {
@@ -402,6 +670,10 @@ class _PrinterFormDialogState extends State<_PrinterFormDialog> {
             printsReceipts: _printsReceipts,
             categoryIds: _categoryIds.toList(),
             active: _active,
+            connection: c.connection,
+            port: c.port,
+            paperWidth: _paperWidth,
+            usb: c.usb,
             openTickets: choice,
           );
           if (asked == null) break;
@@ -442,24 +714,7 @@ class _PrinterFormDialogState extends State<_PrinterFormDialog> {
                   errorText: _fieldErrors['name'],
                 ),
               ),
-              TextField(
-                key: const Key('printer-address'),
-                controller: _address,
-                decoration: InputDecoration(
-                  labelText: 'Address',
-                  hintText: 'e.g. 192.168.1.50',
-                  errorText: _fieldErrors['address'],
-                ),
-              ),
-              ..._addressWarnings(context),
-              TextField(
-                key: const Key('printer-device-id'),
-                controller: _deviceId,
-                decoration: InputDecoration(
-                  labelText: 'ePOS device ID',
-                  errorText: _fieldErrors['deviceId'],
-                ),
-              ),
+              ..._connectionFieldsWidgets(context),
               const SizedBox(height: 8),
               SwitchListTile(
                 key: const Key('printer-tickets'),
@@ -518,6 +773,104 @@ class _PrinterFormDialogState extends State<_PrinterFormDialog> {
         ),
       ],
     );
+  }
+
+  /// The connection selector and the fields of the chosen connection (change
+  /// add-escpos-printers, design D1).
+  List<Widget> _connectionFieldsWidgets(BuildContext context) {
+    if (_unknownConnection) {
+      return [
+        ListTile(
+          key: const Key('printer-connection-unknown'),
+          contentPadding: EdgeInsets.zero,
+          title: Text('Connection: ${PrinterConnection.label(_connection)}'),
+          subtitle: const Text('Set up with a newer app; it stays as it is.'),
+        ),
+      ];
+    }
+    final network = _connection != PrinterConnection.usb;
+    return [
+      DropdownButtonFormField<String>(
+        key: const Key('printer-connection'),
+        initialValue: _connection,
+        decoration: InputDecoration(labelText: 'Connection', errorText: _fieldErrors['connection']),
+        items: [
+          for (final c in [
+            PrinterConnection.epos,
+            PrinterConnection.escpos,
+            if (_usbAvailable) PrinterConnection.usb,
+          ])
+            DropdownMenuItem(
+              key: Key('printer-connection-$c'),
+              value: c,
+              child: Text(PrinterConnection.label(c)),
+            ),
+        ],
+        onChanged: (v) => setState(() => _connection = v ?? _connection),
+      ),
+      if (network) ...[
+        TextField(
+          key: const Key('printer-address'),
+          controller: _address,
+          decoration: InputDecoration(
+            labelText: 'Address',
+            hintText: 'e.g. 192.168.1.50',
+            errorText: _fieldErrors['address'],
+          ),
+        ),
+        ..._addressWarnings(context),
+      ],
+      if (_connection == PrinterConnection.epos)
+        TextField(
+          key: const Key('printer-device-id'),
+          controller: _deviceId,
+          decoration: InputDecoration(
+            labelText: 'ePOS device ID',
+            errorText: _fieldErrors['deviceId'],
+          ),
+        ),
+      if (_connection == PrinterConnection.escpos)
+        TextField(
+          key: const Key('printer-port'),
+          controller: _port,
+          keyboardType: TextInputType.number,
+          decoration: InputDecoration(
+            labelText: 'Port',
+            hintText: '9100',
+            errorText: _fieldErrors['port'],
+          ),
+        ),
+      if (_connection == PrinterConnection.usb)
+        ListTile(
+          key: const Key('printer-usb'),
+          contentPadding: EdgeInsets.zero,
+          leading: const Icon(Icons.usb),
+          title: const Text('USB printer on a device'),
+          subtitle: Text(
+            [
+              if (_usb != null) usbIdentityLabel(_usb!),
+              'Prints while the Print bridge screen is open on that device.',
+            ].join('\n'),
+          ),
+          trailing: widget.onPairAgain == null
+              ? null
+              : TextButton(
+                  key: const Key('printer-pair-again'),
+                  onPressed: _busy ? null : _pairAgain,
+                  child: const Text('Pair again'),
+                ),
+        ),
+      DropdownButtonFormField<int>(
+        key: const Key('printer-paper-width'),
+        initialValue: _paperWidth,
+        decoration: InputDecoration(labelText: 'Paper width', errorText: _fieldErrors['paperWidth']),
+        items: const [
+          DropdownMenuItem(key: Key('printer-paper-80'), value: 80, child: Text('80 mm (48 characters)')),
+          DropdownMenuItem(key: Key('printer-paper-58'), value: 58, child: Text('58 mm (32 characters)')),
+        ],
+        onChanged: (v) => setState(() => _paperWidth = v ?? _paperWidth),
+      ),
+    ];
   }
 
   /// Warnings that do not prevent saving (change redirect-open-tickets, spec
@@ -653,7 +1006,16 @@ class _SearchDialogState extends State<_SearchDialog> {
         if (!p.configured) {
           action = FilledButton.tonal(
             key: Key('printer-found-add-${p.address}'),
-            onPressed: () => Navigator.pop(context, p.address),
+            onPressed: () => Navigator.pop(context, p),
+            child: const Text('Add'),
+          );
+        }
+      case FoundState.escposReady:
+        status = p.configured ? 'Added as ${p.configuredName}' : 'ESC/POS ready (port 9100)';
+        if (!p.configured) {
+          action = FilledButton.tonal(
+            key: Key('printer-found-add-${p.address}'),
+            onPressed: () => Navigator.pop(context, p),
             child: const Text('Add'),
           );
         }
@@ -779,7 +1141,7 @@ class _SearchDialogState extends State<_SearchDialog> {
                 Padding(
                   padding: const EdgeInsets.only(top: 12),
                   child: Text(
-                    'No Epson printers found in ${result.network}.x.',
+                    'No printers found in ${result.network}.x.',
                     key: const Key('printer-search-empty'),
                   ),
                 )
@@ -865,7 +1227,10 @@ class _OpenTicketsDialogState extends State<_OpenTicketsDialog> {
                 decoration: const InputDecoration(labelText: 'Redirect to'),
                 items: [
                   for (final p in widget.targets)
-                    DropdownMenuItem(value: p.id, child: Text('${p.name} · ${p.address}')),
+                    DropdownMenuItem(
+                      value: p.id,
+                      child: Text('${p.name} · ${p.isUsb ? 'USB' : p.address}'),
+                    ),
                 ],
                 onChanged: (v) => setState(() => _target = v),
               ),

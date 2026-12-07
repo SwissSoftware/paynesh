@@ -17,16 +17,16 @@ public enum PrinterState {
 	}
 
 	/** The state a delivery result tells about the printer, or null when it tells nothing reliable. */
-	static PrinterState from(EposClient.Result result) {
+	static PrinterState from(PrintResult result) {
 		return switch (result) {
-			case EposClient.Result.Printed p -> READY;
-			case EposClient.Result.NotPrinted n -> switch (n.error()) {
+			case PrintResult.Printed p -> READY;
+			case PrintResult.NotPrinted n -> switch (n.error()) {
 				case "paper end" -> PAPER_END;
 				case "cover open" -> COVER_OPEN;
 				default -> OFFLINE;
 			};
-			case EposClient.Result.Unclear u -> null;
-			case EposClient.Result.Failed f -> null;
+			case PrintResult.Unclear u -> null;
+			case PrintResult.Failed f -> null;
 		};
 	}
 

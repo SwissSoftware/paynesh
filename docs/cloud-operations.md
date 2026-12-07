@@ -4,9 +4,11 @@ How to run the installations of many businesses on one hosted server (change `cl
 its own subdomain, its own backend container and its own database; nothing is shared except the server, PostgreSQL
 and the web app. For a server inside one restaurant, see [operations.md](operations.md) instead.
 
-> **Printing:** a hosted installation does not reach the printers in the restaurant. Tickets stay queued until a
-> device in the restaurant prints them (change `app-print-bridge`). Until then, hosted installations are only
-> suitable for businesses that do not need tickets.
+> **Printing:** a hosted installation does not reach network printers in the restaurant; their tickets stay queued.
+> **USB printers** print: they are plugged into a PC, Mac, or Android tablet in the restaurant whose **Print bridge**
+> screen fetches the tickets from the server over HTTPS (change `add-escpos-printers`; see "USB printers and the print
+> bridge" in [printing.md](printing.md)). Nothing needs to be opened in the restaurant's network. Network printers on
+> hosted installations wait for a later change.
 
 ```
   Server (Docker)

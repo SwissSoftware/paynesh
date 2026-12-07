@@ -129,8 +129,10 @@ Log in at `https://<hostname>/` as `admin` with that PIN, then immediately set a
 
 ## 3. Printer setup
 
-Set up both Epson TM-m30III printers and enter them in the app as described in [printing.md](printing.md). The server
-must reach the printers' IP addresses; check from the server with the `curl` command in step 7 there.
+Set up the printers and enter them in the app as described in [printing.md](printing.md). For Epson ePOS-Print and
+ESC/POS network printers the server must reach the printers' IP addresses; check an Epson printer from the server
+with the `curl` command in step 7 there. A USB printer is paired with the PC, Mac, or Android tablet it is plugged
+into and prints while that device shows the **Print bridge** screen (see "USB printers and the print bridge" there).
 
 Then, as admin: enter the categories and menu items with images under **Menu setup**, and the tables under **Tables**.
 

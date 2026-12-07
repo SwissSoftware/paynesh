@@ -80,7 +80,7 @@ public class PrintJobs implements TicketPrinting {
 		}
 		String logo = ticketLogo();
 		byPrinter.forEach((printer, ofPrinter) -> create(order.id(), null, printer, PrintJob.Kind.NORMAL,
-				renderer.order(order, ofPrinter, logo), ofPrinter.size(), null, null));
+				renderer.order(order, ofPrinter, logo, printer.paperWidth()), ofPrinter.size(), null, null));
 	}
 
 	@Override
@@ -123,7 +123,8 @@ public class PrintJobs implements TicketPrinting {
 		}
 		String logo = ticketLogo();
 		byPrinter.forEach((printer, ofPrinter) -> create(order.id(), null, printer, PrintJob.Kind.STORNO,
-				renderer.storno(order, ofPrinter, reason, orderVoided, logo), ofPrinter.size(), null, null));
+				renderer.storno(order, ofPrinter, reason, orderVoided, logo, printer.paperWidth()), ofPrinter.size(), null,
+				null));
 	}
 
 	/**
@@ -229,11 +230,14 @@ public class PrintJobs implements TicketPrinting {
 	 * Queues an invoice receipt on every active printer with receipts on; if all of them are inactive, as failed "no
 	 * active printer" on each (design D5). Returns no job when no printer has receipts on. Called inside the invoice
 	 * transaction, so the receipt cannot be lost. {@code kind} is NORMAL when issuing and COPY when printed again.
+	 * {@code receipt} renders it for a printer's paper width (change add-escpos-printers, design D2).
 	 */
-	public List<PrintJob> queueReceipt(long invoiceId, PrintJob.Kind kind, Ticket receipt, int lineCount) {
+	public List<PrintJob> queueReceipt(long invoiceId, PrintJob.Kind kind,
+			Function<Printer.PaperWidth, Ticket> receipt, int lineCount) {
 		return targets(printers.receiptPrinters())
 			.stream()
-			.map(p -> jobs.find(create(null, invoiceId, p, kind, receipt, lineCount, null, null)).orElseThrow())
+			.map(p -> jobs.find(create(null, invoiceId, p, kind, receipt.apply(p.paperWidth()), lineCount, null, null))
+				.orElseThrow())
 			.toList();
 	}
 

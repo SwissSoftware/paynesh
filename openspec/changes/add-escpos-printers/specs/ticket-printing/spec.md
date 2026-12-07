@@ -146,7 +146,7 @@ The server SHALL print tickets, receipts, and test prints to an ESC/POS network 
 - **THEN** within 15 seconds its status is cover open
 
 ### Requirement: ESC/POS ticket content
-Tickets, receipts, and test prints on ESC/POS printers SHALL have the same content and layout as on Epson printers: normal and large (double width and height) rows, the logo as a black-and-white image, then a feed and a cut. Rows SHALL fit the printer's paper width: 48 characters on 80 mm paper, 32 on 58 mm. German, French, and Italian letters and the euro sign SHALL print correctly; other characters SHALL print as "?".
+Tickets, receipts, and test prints on ESC/POS printers SHALL have the same content and layout as on Epson printers: normal and large (double width and height) rows, the logo as a black-and-white image, then a feed and a cut. Rows SHALL fit the printer's paper width: 48 characters on 80 mm paper, 32 on 58 mm. German, French, and Italian letters SHALL print correctly, the euro sign SHALL print as "EUR", and other characters SHALL print as "?".
 
 #### Scenario: Large ticket number
 - **WHEN** the kitchen ticket "KITCHEN 0142" is printed on an ESC/POS printer
@@ -155,6 +155,10 @@ Tickets, receipts, and test prints on ESC/POS printers SHALL have the same conte
 #### Scenario: Umlauts
 - **WHEN** a line "1 × Rösti mit Spiegelei, Café crème" prints on an ESC/POS printer
 - **THEN** "Rösti", "Café", and "crème" print with their accents
+
+#### Scenario: Euro sign
+- **WHEN** a line "Gutschein € 20" prints on an ESC/POS printer
+- **THEN** it prints as "Gutschein EUR 20"
 
 #### Scenario: 58 mm paper
 - **WHEN** the printer "Counter" has paper width 58 mm and prints a receipt

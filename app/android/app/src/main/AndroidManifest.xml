@@ -1,6 +1,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <!-- The app talks to the on-site backend over the LAN (design D11). -->
     <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- USB printers for the print bridge (change add-escpos-printers, design D9); not required, so phones
+         without USB host still install the app. -->
+    <uses-feature android:name="android.hardware.usb.host" android:required="false"/>
     <application
         android:label="paynesh POS"
         android:networkSecurityConfig="@xml/network_security_config"

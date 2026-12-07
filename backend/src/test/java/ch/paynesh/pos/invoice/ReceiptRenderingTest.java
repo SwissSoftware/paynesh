@@ -9,6 +9,9 @@ import java.util.List;
 
 import org.junit.jupiter.api.Test;
 
+import ch.paynesh.pos.printing.Printer;
+import ch.paynesh.pos.printing.Ticket;
+
 class ReceiptRenderingTest {
 
 	private final ReceiptRenderer renderer = new ReceiptRenderer(ZoneId.of("Europe/Zurich"));
@@ -128,6 +131,46 @@ class ReceiptRenderingTest {
 		assertThat(ReceiptRenderer.columns("1 x " + "Very long treatment name ".repeat(3), "120.00"))
 			.hasSize(48)
 			.endsWith(". 120.00");
+	}
+
+	/** Change add-escpos-printers, spec ticket-printing "ESC/POS ticket content", scenario "58 mm paper". */
+	@Test
+	void receiptOn58mmPaperKeepsRowsWithin32CharactersAndPricesRightAligned() {
+		Invoice invoice = withLongAddress(invoice(true, Invoice.Status.OPEN));
+		List<Ticket.Row> rows = renderer.render(invoice, false, Printer.PaperWidth.MM58).rows();
+
+		for (Ticket.Row row : rows) {
+			assertThat(row.text().length()).as(row.text()).isLessThanOrEqualTo(row.large() ? 16 : 32);
+		}
+		String text = renderer.render(invoice, false, Printer.PaperWidth.MM58).encode();
+		assertThat(text).contains("""
+				  --------------------------------
+				  1 x Facial                120.00
+				      > sensitive skin
+				  2 x Eyebrow tint           50.00
+				      à 25.00
+				  --------------------------------
+				# Total CHF 170.00
+				""");
+		assertThat(text).contains("  Satz     Netto     MWST   Brutto\n  8.1%    157.26    12.74   170.00");
+		assertThat(text).contains("  Kosmetik Aurora Beauty and\n  Wellness Lounge Bern\n");
+	}
+
+	@Test
+	void receiptOn80mmPaperIsUnchanged() {
+		Invoice invoice = invoice(true, Invoice.Status.OPEN);
+		assertThat(renderer.render(invoice, false, Printer.PaperWidth.MM80).encode())
+			.isEqualTo(renderer.render(invoice, false).encode());
+	}
+
+	private static Invoice withLongAddress(Invoice i) {
+		Invoice.Business b = i.business();
+		var business = new Invoice.Business(b.name(), b.street(), b.postalCode(), b.city(), b.phone(),
+				"Kosmetik Aurora Beauty and Wellness Lounge Bern", b.website(), b.iban(), b.accountHolder(), b.logoRef(),
+				b.receiptLogo());
+		return new Invoice(i.id(), i.number(), i.orderId(), i.customerId(), i.invoiceDate(), i.issuedAt(),
+				i.issuedByName(), business, i.customer(), i.vatEnabled(), i.vatUid(), i.totalRappen(), i.status(),
+				i.cancelledAt(), i.cancelledByName(), i.cancelReason(), i.lines(), i.vat(), i.payments());
 	}
 
 	private static Invoice invoice(boolean vat, Invoice.Status status) {

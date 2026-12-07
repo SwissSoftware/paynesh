@@ -13,7 +13,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
-import ch.paynesh.pos.printing.EposClient.Result;
+import ch.paynesh.pos.printing.PrintResult;
 import ch.paynesh.pos.settings.LogoStore;
 import ch.paynesh.pos.support.FakeEposPrinter;
 import ch.paynesh.pos.support.TestImages;
@@ -64,12 +64,12 @@ class EposClientTest {
 
 	@Test
 	void understandsRecordedAnswers() {
-		assertThat(EposClient.parse(FakeEposPrinter.response(true, ""))).isInstanceOf(Result.Printed.class);
+		assertThat(EposClient.parse(FakeEposPrinter.response(true, ""))).isInstanceOf(PrintResult.Printed.class);
 		assertThat(EposClient.parse(FakeEposPrinter.response(false, "SOMETHING_NEW")))
-			.isEqualTo(new Result.Unclear("printer error SOMETHING_NEW" + EposClient.CHECK));
-		assertThat(EposClient.parse("<html>not epos</html>")).isEqualTo(new Result.Unclear(EposClient.NO_ANSWER));
+			.isEqualTo(new PrintResult.Unclear("printer error SOMETHING_NEW" + EposClient.CHECK));
+		assertThat(EposClient.parse("<html>not epos</html>")).isEqualTo(new PrintResult.Unclear(EposClient.NO_ANSWER));
 		assertThat(EposClient.parse("<!DOCTYPE x [<!ENTITY e SYSTEM \"file:///etc/passwd\">]><response>&e;</response>"))
-			.isEqualTo(new Result.Unclear(EposClient.NO_ANSWER));
+			.isEqualTo(new PrintResult.Unclear(EposClient.NO_ANSWER));
 	}
 
 	/** Every printer code lands in the category that decides whether the ticket waits, is unclear, or fails (D1). */
@@ -83,18 +83,18 @@ class EposClientTest {
 			"EX_ENPC_TIMEOUT, Unclear, printer timeout",
 			"DeviceNotFound, Failed, device ID not found on the printer", "SchemaError, Failed, invalid print data" })
 	void mapsEveryPrinterCodeToItsCategory(String code, String category, String message) {
-		Result result = EposClient.parse(FakeEposPrinter.response(false, code));
+		PrintResult result = EposClient.parse(FakeEposPrinter.response(false, code));
 
 		assertThat(result.getClass().getSimpleName()).isEqualTo(category);
 		assertThat(result.error()).startsWith(message);
-		if (result instanceof Result.Unclear) {
+		if (result instanceof PrintResult.Unclear) {
 			assertThat(result.error()).endsWith(EposClient.CHECK);
 		}
 	}
 
 	@Test
 	void unreachablePrinterPrintedNothing() {
-		assertThat(client.print(printer("127.0.0.1:1"), ticket())).isEqualTo(new Result.NotPrinted(EposClient.OFFLINE));
+		assertThat(client.print(printer("127.0.0.1:1"), ticket())).isEqualTo(new PrintResult.NotPrinted(EposClient.OFFLINE));
 	}
 
 	@Test
@@ -102,8 +102,8 @@ class EposClientTest {
 		try (var fake = new FakeEposPrinter()) {
 			fake.answer(FakeEposPrinter.response(false, "EPTR_REC_EMPTY"));
 
-			assertThat(client.print(printer(fake.address()), ticket())).isEqualTo(new Result.NotPrinted("paper end"));
-			assertThat(client.print(printer(fake.address()), ticket())).isInstanceOf(Result.Printed.class);
+			assertThat(client.print(printer(fake.address()), ticket())).isEqualTo(new PrintResult.NotPrinted("paper end"));
+			assertThat(client.print(printer(fake.address()), ticket())).isInstanceOf(PrintResult.Printed.class);
 			assertThat(fake.requests).hasSize(2).allSatisfy(r -> assertThat(r).contains("<text>Table 1&#10;</text>"));
 			assertThat(fake.queries).allSatisfy(q -> assertThat(q).isEqualTo("devid=local_printer&timeout=400"));
 		}
@@ -113,7 +113,7 @@ class EposClientTest {
 	@Test
 	void talksPlainHttp11WithoutUpgrade() throws Exception {
 		try (var fake = new FakeEposPrinter()) {
-			assertThat(client.print(printer(fake.address()), ticket())).isInstanceOf(Result.Printed.class);
+			assertThat(client.print(printer(fake.address()), ticket())).isInstanceOf(PrintResult.Printed.class);
 			assertThat(fake.headers).hasSize(1)
 				.allSatisfy(h -> assertThat(h).doesNotContainKeys("Upgrade", "Http2-settings", "HTTP2-Settings"));
 		}
@@ -124,7 +124,7 @@ class EposClientTest {
 		try (var fake = new FakeEposPrinter()) {
 			fake.answer(new FakeEposPrinter.Answer(200, FakeEposPrinter.SUCCESS, Duration.ofSeconds(2)));
 
-			assertThat(client.print(printer(fake.address()), ticket())).isEqualTo(new Result.Unclear(EposClient.NO_ANSWER));
+			assertThat(client.print(printer(fake.address()), ticket())).isEqualTo(new PrintResult.Unclear(EposClient.NO_ANSWER));
 		}
 	}
 
@@ -134,7 +134,7 @@ class EposClientTest {
 			fake.answer(new FakeEposPrinter.Answer(404, "", Duration.ZERO));
 
 			assertThat(client.print(printer(fake.address()), ticket()))
-				.isEqualTo(new Result.Failed("ePOS-Print is not enabled on the printer"));
+				.isEqualTo(new PrintResult.Failed("ePOS-Print is not enabled on the printer"));
 		}
 	}
 
@@ -144,7 +144,7 @@ class EposClientTest {
 			fake.answer(new FakeEposPrinter.Answer(500, "", Duration.ZERO));
 
 			assertThat(client.print(printer(fake.address()), ticket()))
-				.isEqualTo(new Result.Unclear("printer answered HTTP 500" + EposClient.CHECK));
+				.isEqualTo(new PrintResult.Unclear("printer answered HTTP 500" + EposClient.CHECK));
 		}
 	}
 
@@ -191,13 +191,23 @@ class EposClientTest {
 		String ref = logos().store(TestImages.png(500, 200));
 		var receipt = Ticket.builder().image(ref).large("Kosmetik Aurora").normal("Bahnhofstrasse 1").build();
 		try (var fake = new FakeEposPrinter()) {
-			assertThat(client.print(printer(fake.address()), receipt)).isInstanceOf(Result.Printed.class);
+			assertThat(client.print(printer(fake.address()), receipt)).isInstanceOf(PrintResult.Printed.class);
 			assertThat(fake.printedTickets()).singleElement().satisfies(r -> assertThat(r).contains("<image width=\"384\""));
 		}
 	}
 
 	private static Ticket ticket() {
 		return new Ticket(List.of(new Ticket.Row(true, "Table 1")));
+	}
+
+	/** Change add-escpos-printers, design D2: the logo is at most 384 dots wide on 80 mm and 256 on 58 mm. */
+	@Test
+	void logoFitsThePaperWidth() {
+		String ref = logos().store(TestImages.png(1000, 100));
+		var rasters = new LogoRasters(logos());
+
+		assertThat(rasters.raster(ref, Printer.PaperWidth.MM80)).get().extracting(MonoRaster::width).isEqualTo(384);
+		assertThat(rasters.raster(ref, Printer.PaperWidth.MM58)).get().extracting(MonoRaster::width).isEqualTo(256);
 	}
 
 }

@@ -192,4 +192,32 @@ class PrinterDiscoveryAdminTest extends PrintingTestSupport {
 		assertThat(Printer.host("192.168.1.50:8080")).isEqualTo("192.168.1.50:8080");
 	}
 
+	// --- ESC/POS printers (change add-escpos-printers, design D11)
+
+	@Test
+	void escposPrinterIsFoundOnPort9100AndAnEpsonPrinterIsListedOnce() throws Exception {
+		try (var escpos = new ch.paynesh.pos.support.FakeEscPosPrinter();
+				var epsonRaw = new ch.paynesh.pos.support.FakeEscPosPrinter();
+				var configured = new ch.paynesh.pos.support.FakeEscPosPrinter()) {
+			FakeEposPrinter epson = fakePrinter();
+			// HTTP refused on port 1/2, ESC/POS answers on the mapped ports.
+			discoveryTargets.escpos("127.0.0.1:1", escpos.port());
+			discoveryTargets.escpos(epson.address(), epsonRaw.port());
+			discoveryTargets.escpos("127.0.0.1:2", configured.port());
+			postJson(admin, "/admin/printers", json("name", "Bar", "address", "127.0.0.1:2", "connection", "escpos"))
+				.andExpect(status().isCreated());
+			discoveryTargets.set("192.168.1", List.of("127.0.0.1:1", epson.address(), "127.0.0.1:2", "127.0.0.1:3"));
+
+			discover(admin, "{}", "192.168.1.23").andExpect(status().isOk())
+				.andExpect(jsonPath("$.printers[*].address")
+					.value(contains("127.0.0.1:1", epson.address(), "127.0.0.1:2")))
+				.andExpect(jsonPath("$.printers[*].state").value(contains("ESCPOS_READY", "READY", "ESCPOS_READY")))
+				.andExpect(jsonPath("$.printers[0].configuredPrinter").isEmpty())
+				.andExpect(jsonPath("$.printers[2].configuredPrinter.name").value("Bar"));
+
+			assertThat(escpos.jobs).isEmpty();
+			assertThat(escpos.statusRequests).containsExactly(1);
+		}
+	}
+
 }

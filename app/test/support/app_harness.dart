@@ -3,11 +3,14 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:paynesh_pos/api/api_client.dart';
 import 'package:paynesh_pos/auth/session.dart';
 import 'package:paynesh_pos/auth/token_store.dart';
+import 'package:paynesh_pos/bridge/bridge_screen.dart';
+import 'package:paynesh_pos/bridge/bridge_store.dart';
 import 'package:paynesh_pos/main.dart';
 import 'package:paynesh_pos/station/station_devices.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'fake_backend.dart';
+import 'fake_usb_port.dart';
 
 /// Counts alert sounds and keep-awake calls instead of using the device.
 class FakeStationDevices implements AlertSound, KeepAwake {
@@ -42,6 +45,10 @@ class AppHarness {
   final tokens = InMemoryTokenStore();
   final station = FakeStationDevices();
 
+  /// The device's bridge tokens and USB printers (change add-escpos-printers).
+  final bridgeStore = InMemoryBridgeStore();
+  final usbPort = FakeUsbPort();
+
   Future<void> start() async {
     tester.view.physicalSize = const Size(1280, 900);
     tester.view.devicePixelRatio = 1;
@@ -49,7 +56,11 @@ class AppHarness {
     final api = ApiClient(
         baseUrl: 'http://backend', tokenStore: tokens, httpClient: backend.client);
     final session = SessionController(api);
-    await tester.pumpWidget(PosApp(session: session, stationDevices: station.devices));
+    await tester.pumpWidget(PosApp(
+      session: session,
+      stationDevices: station.devices,
+      bridge: BridgeSetup(store: bridgeStore, port: usbPort, httpClient: backend.client),
+    ));
     await session.restore();
     await tester.pumpAndSettle();
   }

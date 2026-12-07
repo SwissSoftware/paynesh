@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../admin/menu_admin_api.dart';
+import '../bridge/bridge_screen.dart';
 import '../admin/menu_admin_screen.dart';
 import '../admin/printers_api.dart';
 import '../admin/printers_screen.dart';
@@ -37,10 +38,13 @@ import '../station/station_screen.dart';
 /// installation mode: tables and stations in event mode; customers, invoices,
 /// and the sales report in salon mode (spec venue-mode, "Functions per mode").
 class HomeShell extends StatefulWidget {
-  const HomeShell({super.key, required this.session, required this.stationDevices});
+  const HomeShell({super.key, required this.session, required this.stationDevices, this.bridge});
 
   final SessionController session;
   final StationDevices stationDevices;
+
+  /// USB printers and bridge tokens of this device (change add-escpos-printers).
+  final BridgeSetup? bridge;
 
   @override
   State<HomeShell> createState() => _HomeShellState();
@@ -167,7 +171,13 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         _Section(
           'Printers',
           Icons.print,
-          () => PrintersScreen(api: PrintersApi(widget.session.api), receipts: invoices),
+          () => PrintersScreen(
+            api: PrintersApi(widget.session.api),
+            receipts: invoices,
+            usbPort: widget.bridge?.port,
+            bridgeStore: widget.bridge?.store,
+            onOpenBridge: () => Navigator.of(context).pushNamed(BridgeScreen.route),
+          ),
         ),
       if (me.isAdmin)
         _Section(

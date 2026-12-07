@@ -270,11 +270,32 @@ class PrintWorkerTest extends PrintingTestSupport {
 		assertThat(kitchen.requests).hasSize(1);
 	}
 
+	@Test
+	void usbPrinterJobsAreLeftForItsPrintBridge() throws Exception {
+		long counter = printerRepository.insert(new PrinterRepository.Fields("Counter", null, "local_printer", true,
+				false, true, Printer.Connection.USB, null, Printer.PaperWidth.MM80,
+				new Printer.UsbIdentity(0x36FC, 0x8002, null)));
+		assign(counter, "Drinks");
+		long id = sendOrder(waiter, "12", line(cola, 1));
+
+		assertThat(jobRepository.findPrintersWithDueJobs(clock.instant())).doesNotContain(counter);
+		worker.deliverDue();
+		worker.drain(counter);
+		monitor.checkDueNow();
+
+		PrintJob job = jobs(id).stream().filter(j -> j.printerId() == counter).findFirst().orElseThrow();
+		assertThat(job.status()).isEqualTo(PrintJob.Status.PENDING);
+		assertThat(job.attempts()).isZero();
+		// Not checked by the server; without a bridge it is offline (design D7).
+		assertThat(monitor.status(counter).state()).isEqualTo(PrinterState.OFFLINE);
+		assertThat(monitor.status(counter).detail()).isEqualTo("print bridge not connected");
+	}
+
 	@Autowired
 	private PrinterRepository printersForWorker;
 
 	@Autowired
-	private EposClient epos;
+	private PrinterTransports transports;
 
 	@Autowired
 	private PrinterStatusMonitor monitor;
@@ -297,7 +318,7 @@ class PrintWorkerTest extends PrintingTestSupport {
 				return next;
 			}
 		};
-		var worker = new PrintWorker(racing, printersForWorker, epos, clock, monitor);
+		var worker = new PrintWorker(racing, printersForWorker, transports, clock, monitor);
 
 		worker.drain(oldId);
 		worker.stop();

@@ -333,6 +333,31 @@ class UpgradeMigrationTest {
 		jdbc.sql("DROP SCHEMA " + SCHEMA + " CASCADE").update();
 	}
 
+	@Test
+	void printerConnectionsMigrationKeepsExistingPrintersAsEpsonOn80mm() {
+		jdbc.sql("DROP SCHEMA IF EXISTS " + SCHEMA + " CASCADE").update();
+		flyway("22").migrate();
+		in(SCHEMA, """
+				INSERT INTO printer (id, name, address, device_id) OVERRIDING SYSTEM VALUE
+				    VALUES (1, 'Kitchen', '192.168.1.107', 'local_printer');
+				""");
+
+		assertThat(flyway(null).migrate().success).isTrue();
+
+		assertThat(one("SELECT connection || ':' || paper_width || ':' || address FROM printer"))
+			.isEqualTo("epos:80:192.168.1.107");
+		assertThat(one("SELECT coalesce(port::text, '-') || coalesce(bridge_token_hash, '-') FROM printer"))
+			.isEqualTo("--");
+		// Only USB printers may lack an address.
+		org.assertj.core.api.Assertions
+			.assertThatThrownBy(() -> in(SCHEMA,
+					"INSERT INTO printer (name, address, connection) VALUES ('Bar', NULL, 'escpos');"))
+			.isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+		jdbc.sql("SET search_path TO public").update();
+		in(SCHEMA, "INSERT INTO printer (name, address, connection) VALUES ('Counter', NULL, 'usb');");
+		jdbc.sql("DROP SCHEMA " + SCHEMA + " CASCADE").update();
+	}
+
 	private java.util.List<String> rows(String sql) {
 		return jdbc.sql(sql.replaceAll("\\b(FROM|JOIN) (\\w+)", "$1 " + SCHEMA + ".$2")).query(String.class).list();
 	}

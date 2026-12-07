@@ -249,4 +249,17 @@ class TicketRenderingTest extends PrintingTestSupport {
 	@org.springframework.beans.factory.annotation.Autowired
 	TicketRenderer renderer;
 
+	/** Change add-escpos-printers, design D2: separators fit the printer's paper; 80 mm stays as it was. */
+	@Test
+	void ticketOn58mmPaperHasShorterSeparators() throws Exception {
+		long pass = printerRepository.insert(new PrinterRepository.Fields("Pass", "127.0.0.1", "local_printer", true,
+				false, true, Printer.Connection.ESCPOS, 9100, Printer.PaperWidth.MM58, null));
+		assign(pass, "Pizzas");
+		long id = sendOrder(waiter, "12", line(pizza, 1));
+
+		String content = jobs(id).stream().filter(j -> j.printerId() == pass).findFirst().orElseThrow().content();
+		assertThat(content).contains("\n  " + "-".repeat(32) + "\n").doesNotContain("-".repeat(33));
+		assertThat(job(id, Station.KITCHEN).content()).contains(LINE);
+	}
+
 }

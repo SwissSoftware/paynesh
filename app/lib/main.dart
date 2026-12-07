@@ -6,6 +6,7 @@ import 'auth/business_code_screen.dart';
 import 'auth/login_screen.dart';
 import 'auth/session.dart';
 import 'auth/token_store.dart';
+import 'bridge/bridge_screen.dart';
 import 'config.dart';
 import 'home/home_shell.dart';
 import 'net/site_trust.dart';
@@ -25,12 +26,27 @@ void main() {
   // The business decides the backend address, so it is known before the session is restored.
   business.restore().then((_) => session.restore());
   runApp(
-    PosApp(session: session, business: business, stationDevices: StationDevices.platform()),
+    PosApp(
+      session: session,
+      business: business,
+      stationDevices: StationDevices.platform(),
+      bridge: BridgeSetup.platform(),
+    ),
   );
 }
 
 class PosApp extends StatelessWidget {
-  const PosApp({super.key, required this.session, required this.stationDevices, this.business});
+  const PosApp({
+    super.key,
+    required this.session,
+    required this.stationDevices,
+    required this.bridge,
+    this.business,
+  });
+
+  /// USB printers and bridge tokens of this device (change
+  /// add-escpos-printers); tests pass fakes.
+  final BridgeSetup bridge;
 
   final SessionController session;
 
@@ -46,6 +62,12 @@ class PosApp extends StatelessWidget {
     return MaterialApp(
       title: 'paynesh POS',
       theme: ThemeData(colorSchemeSeed: Colors.teal, useMaterial3: true),
+      // The Print bridge screen (design D10); also opened by its address, e.g.
+      // a kiosk window on https://pos.example.ch/#/bridge.
+      routes: {
+        BridgeScreen.route: (_) =>
+            BridgeScreen(setup: bridge, baseUrl: () => session.api.baseUrl, keepAwake: stationDevices.keepAwake),
+      },
       home: ListenableBuilder(
         listenable: Listenable.merge([session, business]),
         builder: (context, _) => switch (session.status) {
@@ -53,8 +75,8 @@ class PosApp extends StatelessWidget {
             BusinessCodeScreen(business: business!, session: session),
           SessionStatus.restoring =>
             const Scaffold(body: Center(child: CircularProgressIndicator())),
-          SessionStatus.loggedOut => LoginScreen(session: session, business: business),
-          SessionStatus.loggedIn => HomeShell(session: session, stationDevices: stationDevices),
+          SessionStatus.loggedOut => LoginScreen(session: session, business: business, bridgeStore: bridge.store),
+          SessionStatus.loggedIn => HomeShell(session: session, stationDevices: stationDevices, bridge: bridge),
         },
       ),
     );
