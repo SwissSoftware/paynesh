@@ -43,12 +43,19 @@ Do this once per printer, e.g. after unpacking or after a factory reset.
 As admin, open **Printers**:
 
 1. **Find printers in the network** (optional) searches the network of the device you use, or the network you enter
-   (its first three numbers, e.g. `192.168.1`), for Epson printers. It takes a few seconds and prints nothing. Each
-   printer found is listed with its address:
+   (its first three numbers, e.g. `192.168.1`), for Epson printers. When you use the app on the server machine
+   itself (e.g. `localhost`, or a phone connected with `adb reverse`), it searches the server's own network; if the
+   server is in several networks, tap the one to search. Enter a full address (e.g. `192.168.1.107`) to check only
+   that printer. The search takes a few seconds (at most 15) and prints nothing; printers that answer only on a
+   second, more patient attempt are counted as "answered slowly". Each printer found is listed with its address,
+   and every configured printer is always listed too:
    - *ePOS-Print ready*: **Add** opens the printer form with the address filled in; continue with the next step.
    - *ePOS-Print off*: **Open setup** opens the printer's web configuration; enable ePOS-Print (step 5 above) and
      search again.
-   - *Added as …*: the printer is already configured.
+   - *Added as …*: the printer is already configured and answers.
+   - *… · Not answering: no connection / no answer in time*: a configured printer (or the checked address) does not
+     answer; see "Printer not found" below.
+   - *not an Epson printer*: the checked address belongs to another device, e.g. the router.
 
    The search shows the printer's current address. Still give the printer a fixed address (printer setup, step 2),
    otherwise the printer can get another address later and the server no longer reaches it. If the app asks for the
@@ -181,6 +188,26 @@ receipt, or ticket is printed without it and the server logs a warning.
 | failed: printer was deleted | The printer's waiting tickets were discarded when it was deleted | The ticket cannot be reprinted; pass the order on by hand. Redirect instead of discarding to keep tickets printing |
 | failed: device ID not found on the printer | Device ID in the app does not match the printer | Correct the device ID (step 6), then reprint |
 | failed: ePOS-Print is not enabled on the printer | The printer answered 404 | Enable ePOS-Print (step 5), then reprint |
+
+### Printer not found
+
+The search does not list a printer, or lists a configured printer as *Not answering*:
+
+1. **Check the one address**: enter the printer's IP (from its status sheet) in the search field and search. The
+   result says *no connection* (nothing at that address, or it is blocked), *no answer in time*, *not an Epson
+   printer*, or *ePOS-Print off*.
+2. **Power saving / WiFi**: a printer waking from power saving can take a few seconds to answer. Search again; if it
+   then appears as "answered slowly", it is fine. Turn off deep sleep in the printer's web configuration if it keeps
+   happening.
+3. **Address changed**: the router gave the printer another address. Reserve a fixed IP in the router (printer
+   setup, step 2) and correct the address under Printers.
+4. **ePOS-Print or device ID**: enable ePOS-Print (step 5) and check the device ID `local_printer` (step 6).
+5. **Server on a Mac**: macOS lets a program reach devices in the local network only with the permission *Local
+   Network* (System Settings → Privacy & Security → Local Network). If the server is started from an IDE or terminal
+   without it, every printer is *no connection* and tickets stay *printer offline*, although other apps print. Turn
+   the permission on for the program that starts the server (e.g. IntelliJ IDEA) and restart the server.
+6. **Wrong network**: the result names the network searched. If it is not the printers' network (e.g. with Docker
+   Desktop), enter the printers' network.
 
 ## Hardware test
 

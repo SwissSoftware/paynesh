@@ -17,7 +17,10 @@ import org.springframework.test.web.servlet.ResultActions;
 
 import ch.paynesh.pos.support.FakeEposPrinter;
 
-/** Spec ticket-printing, "Find printers in the network" and "Network searched for printers". */
+/**
+ * Spec ticket-printing, "Find printers in the network", "Network searched for printers", "Configured printers are
+ * always checked", and "Check a single printer address".
+ */
 class PrinterDiscoveryAdminTest extends PrintingTestSupport {
 
 	private String admin;
@@ -47,6 +50,8 @@ class PrinterDiscoveryAdminTest extends PrintingTestSupport {
 
 		discover(admin, "{}", "192.168.1.23").andExpect(status().isOk())
 			.andExpect(jsonPath("$.network").value("192.168.1"))
+			.andExpect(jsonPath("$.kind").value("NETWORK"))
+			.andExpect(jsonPath("$.retried").value(0))
 			.andExpect(jsonPath("$.durationMs").isNumber())
 			.andExpect(jsonPath("$.printers[*].address").value(contains(ready.address(), off.address(), bar.address())))
 			.andExpect(jsonPath("$.printers[*].state").value(contains("READY", "EPOS_OFF", "READY")))
@@ -69,11 +74,84 @@ class PrinterDiscoveryAdminTest extends PrintingTestSupport {
 	void aPublicNetworkOrAnUnknownDeviceNetworkSearchesNothing() throws Exception {
 		discover(admin, json("network", "8.8.8"), "192.168.1.23").andExpect(status().isBadRequest())
 			.andExpect(jsonPath("$.errors.network").exists());
-		// MockMvc connects from 127.0.0.1: without an entered network the server cannot tell the admin's network.
+		// MockMvc connects from 127.0.0.1, like the app on the server itself; this server has no network to offer.
 		discover(admin, "{}", null).andExpect(status().isBadRequest())
 			.andExpect(jsonPath("$.errors.network").value("Enter the network to search, e.g. 192.168.1"));
 
 		assertThat(discoveryTargets.searched).isEmpty();
+	}
+
+	@Test
+	void configuredPrintersAreAlwaysCheckedAlsoOutsideTheNetwork() throws Exception {
+		FakeEposPrinter found = fakePrinter();
+		FakeEposPrinter kitchen = fakePrinter();
+		postJson(admin, "/admin/printers", json("name", "Kitchen", "address", kitchen.address()))
+			.andExpect(status().isCreated());
+		postJson(admin, "/admin/printers", json("name", "Bar", "address", "127.0.0.1:1")).andExpect(status().isCreated());
+		discoveryTargets.set("192.168.1", List.of(found.address()));
+
+		discover(admin, "{}", "192.168.1.23").andExpect(status().isOk())
+			.andExpect(jsonPath("$.printers[*].address")
+				.value(contains(found.address(), "127.0.0.1:1", kitchen.address())))
+			.andExpect(jsonPath("$.printers[*].state").value(contains("READY", "NO_ANSWER", "READY")))
+			.andExpect(jsonPath("$.printers[0].configuredPrinter").isEmpty())
+			.andExpect(jsonPath("$.printers[1].configuredPrinter.name").value("Bar"))
+			.andExpect(jsonPath("$.printers[1].reason").value("no connection"))
+			.andExpect(jsonPath("$.printers[2].configuredPrinter.name").value("Kitchen"))
+			.andExpect(jsonPath("$.printers[2].reason").isEmpty());
+	}
+
+	@Test
+	void aSingleAddressIsCheckedAndExplained() throws Exception {
+		FakeEposPrinter ready = fakePrinter();
+		discoveryTargets.set("192.168.1.107", List.of(ready.address()));
+
+		discover(admin, json("network", "192.168.1.107"), "192.168.1.23").andExpect(status().isOk())
+			.andExpect(jsonPath("$.network").value("192.168.1.107"))
+			.andExpect(jsonPath("$.kind").value("ADDRESS"))
+			.andExpect(jsonPath("$.printers[*].state").value(contains("READY")));
+
+		// Nothing at the address.
+		discover(admin, json("network", "192.168.1.199"), "192.168.1.23").andExpect(status().isOk())
+			.andExpect(jsonPath("$.printers[*].state").value(contains("NO_ANSWER")))
+			.andExpect(jsonPath("$.printers[0].reason").value("no connection"));
+
+		// Another device's web server.
+		com.sun.net.httpserver.HttpServer router = com.sun.net.httpserver.HttpServer
+			.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+		router.createContext("/", exchange -> {
+			exchange.getRequestBody().readAllBytes();
+			exchange.sendResponseHeaders(200, -1);
+			exchange.close();
+		});
+		router.start();
+		try {
+			discoveryTargets.set("192.168.1.1", List.of("127.0.0.1:" + router.getAddress().getPort()));
+			discover(admin, json("network", "192.168.1.1"), "192.168.1.23").andExpect(status().isOk())
+				.andExpect(jsonPath("$.printers[*].state").value(contains("NOT_EPSON")))
+				.andExpect(jsonPath("$.printers[0].reason").value("not an Epson printer"));
+		}
+		finally {
+			router.stop(0);
+		}
+
+		discover(admin, json("network", "8.8.8.8"), "192.168.1.23").andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.errors.network").exists());
+		assertThat(discoveryTargets.searched).containsExactly("192.168.1.107", "192.168.1.199", "192.168.1.1");
+	}
+
+	@Test
+	void onTheServerItselfItsOwnNetworkIsSearched() throws Exception {
+		localNetworks.set(List.of("192.168.1"));
+
+		discover(admin, "{}", null).andExpect(status().isOk()).andExpect(jsonPath("$.network").value("192.168.1"));
+
+		localNetworks.set(List.of("192.168.1", "10.0.5"));
+		discover(admin, "{}", null).andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.errors.network").value("Enter the network to search, e.g. 192.168.1 or 10.0.5"))
+			.andExpect(jsonPath("$.networks").value(contains("192.168.1", "10.0.5")));
+
+		assertThat(discoveryTargets.searched).containsExactly("192.168.1");
 	}
 
 	@Test

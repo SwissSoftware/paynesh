@@ -605,6 +605,13 @@ class FakeBackend {
   /// The network sent with each search (null: the device's network).
   final discoverRequests = <String?>[];
 
+  /// When the device's network is unknown and these are set, the search asks
+  /// to choose one of the server's networks (change improve-printer-discovery).
+  List<String> discoveryServerNetworks = const [];
+
+  /// Printers that answered only on the second attempt.
+  int discoveryRetried = 0;
+
   /// A printer that prints the lines of [categoryIds] if [tickets] is on, and
   /// invoice receipts if [receipts] is on (change printer-category-routing).
   int addPrinter(
@@ -642,20 +649,36 @@ class FakeBackend {
     if (path == '/admin/printers/discover' && r.method == 'POST') {
       final network = (body?['network'] as String?) ?? discoveryDeviceNetwork;
       discoverRequests.add(body?['network'] as String?);
+      if (network == null && discoveryServerNetworks.length > 1) {
+        return _json(400, {
+          'status': 400,
+          'detail': 'Validation failed',
+          'errors': {'network': 'Enter the network to search, e.g. ${discoveryServerNetworks.join(' or ')}'},
+          'networks': discoveryServerNetworks,
+        });
+      }
       if (network == null) {
         return _problem(400, 'Validation failed', {'network': 'Enter the network to search, e.g. 192.168.1'});
       }
-      if (!RegExp(r'^(10|172|192)\.\d{1,3}\.\d{1,3}$').hasMatch(network)) {
+      final single = RegExp(r'^(10|172|192)\.\d{1,3}\.\d{1,3}\.\d{1,3}$').hasMatch(network);
+      if (!single && !RegExp(r'^(10|172|192)\.\d{1,3}\.\d{1,3}$').hasMatch(network)) {
         return _problem(400, 'Validation failed', {
-          'network': 'Enter a private network as its first three numbers, e.g. 192.168.1',
+          'network': 'Enter a private network (e.g. 192.168.1) or a printer address (e.g. 192.168.1.107)',
         });
       }
       String? host(String a) => a.replaceFirst(RegExp(r'^https?://'), '').replaceFirst(RegExp(r'/$'), '');
       return _json(200, {
         'network': network,
+        'kind': single ? 'ADDRESS' : 'NETWORK',
         'durationMs': 2800,
+        'retried': discoveryRetried,
         'printers': [
-          for (final f in foundPrinters[network] ?? const <Map<String, dynamic>>[])
+          for (final f in foundPrinters[network] ??
+              (single
+                  ? [
+                      {'address': network, 'state': 'NO_ANSWER', 'reason': 'no connection'},
+                    ]
+                  : const <Map<String, dynamic>>[]))
             {
               ...f,
               'configuredPrinter': () {

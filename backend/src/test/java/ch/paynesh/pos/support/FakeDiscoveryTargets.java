@@ -26,6 +26,20 @@ public class FakeDiscoveryTargets extends DiscoveryTargets {
 		return hosts.getOrDefault(network, List.of());
 	}
 
+	/** A checked address set like a network maps to its first fake address; others to a closed port, never the LAN. */
+	@Override
+	public String address(String address) {
+		searched.add(address);
+		List<String> mapped = hosts.get(address);
+		return mapped == null || mapped.isEmpty() ? "127.0.0.1:1" : mapped.get(0);
+	}
+
+	/** Fake printers listen on localhost, which the real check would refuse. */
+	@Override
+	public boolean allowed(String host) {
+		return true;
+	}
+
 	public void reset() {
 		hosts.clear();
 		searched.clear();

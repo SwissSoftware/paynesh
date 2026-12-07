@@ -36,12 +36,15 @@ public class PrinterAdminController {
 
 	private final DirectPrinting direct;
 
+	private final LocalNetworks localNetworks;
+
 	public PrinterAdminController(PrinterService service, PrinterStatusMonitor monitor, PrinterDiscovery discovery,
-			DirectPrinting direct) {
+			DirectPrinting direct, LocalNetworks localNetworks) {
 		this.service = service;
 		this.monitor = monitor;
 		this.discovery = discovery;
 		this.direct = direct;
+		this.localNetworks = localNetworks;
 	}
 
 	/**
@@ -86,8 +89,18 @@ public class PrinterAdminController {
 	public record TestPrintView(boolean success, String error) {
 	}
 
-	/** {@code network} is the first three octets of a private network, e.g. "192.168.1"; empty means the admin's. */
+	/**
+	 * {@code network} is the first three octets of a private network, e.g. "192.168.1", or one private address to
+	 * check, e.g. "192.168.1.107"; empty means the admin's network.
+	 */
 	public record DiscoverRequest(String network) {
+	}
+
+	/** NETWORK: a /24 network was searched; ADDRESS: one address was checked. */
+	public enum DiscoveryKind {
+
+		NETWORK, ADDRESS
+
 	}
 
 	public record ConfiguredPrinterRef(long id, String name) {
@@ -95,13 +108,20 @@ public class PrinterAdminController {
 
 	/**
 	 * A printer found by the search. {@code state} READY: ePOS-Print answers; EPOS_OFF: an Epson printer without
-	 * ePOS-Print. {@code configuredPrinter} is set when a configured printer has this address.
+	 * ePOS-Print; NO_ANSWER and NOT_EPSON only for configured printers and a checked address, with {@code reason}
+	 * ("no connection", "no answer in time", "not an Epson printer"). {@code configuredPrinter} is set when a
+	 * configured printer has this address.
 	 */
-	public record FoundPrinterView(String address, PrinterDiscovery.State state, String hint,
+	public record FoundPrinterView(String address, PrinterDiscovery.State state, String hint, String reason,
 			ConfiguredPrinterRef configuredPrinter) {
 	}
 
-	public record DiscoveryView(String network, long durationMs, List<FoundPrinterView> printers) {
+	/**
+	 * {@code network} is the searched network (first three octets) or, for {@code kind} ADDRESS, the checked address.
+	 * {@code retried} counts the printers that answered only on the second, more patient attempt.
+	 */
+	public record DiscoveryView(String network, DiscoveryKind kind, long durationMs, int retried,
+			List<FoundPrinterView> printers) {
 	}
 
 	@GetMapping
@@ -163,19 +183,28 @@ public class PrinterAdminController {
 	}
 
 	@PostMapping("/discover")
-	@Operation(summary = "Search a network for Epson printers",
-			description = "Probes the addresses .1 to .254 of one private /24 network over ePOS-Print without printing. "
-					+ "Without network, the network of the calling device is searched. 409 while a search is running "
-					+ "and on a hosted installation (directPrinting false).")
+	@Operation(summary = "Search a network for Epson printers, or check one address",
+			description = "Probes the addresses .1 to .254 of one private /24 network over ePOS-Print without printing, "
+					+ "plus the addresses of all configured printers; addresses that do not answer in time are asked "
+					+ "once more. Without network, the network of the calling device is searched, or the server's own "
+					+ "network when the calling device is the server. A full private address checks only that "
+					+ "address and tells why it is no usable printer. 409 while a search is running and on a hosted "
+					+ "installation (directPrinting false).")
 	public DiscoveryView discover(@RequestBody(required = false) DiscoverRequest r, HttpServletRequest request) {
 		direct.require(DirectPrinting.SEARCH_OFF);
-		String network = DiscoveryNetwork.resolve(r == null ? null : r.network(), request.getHeader("X-Forwarded-For"),
-				request.getRemoteAddr());
-		PrinterDiscovery.Result result = discovery.search(network);
+		DiscoveryNetwork.Target target = DiscoveryNetwork.resolve(r == null ? null : r.network(),
+				request.getHeader("X-Forwarded-For"), request.getRemoteAddr(), localNetworks::networks);
 		List<Printer> configured = service.list();
-		return new DiscoveryView(result.network(), result.durationMs(), result.printers()
+		PrinterDiscovery.Result result = switch (target) {
+			case DiscoveryNetwork.Target.Network n -> discovery.searchNetwork(n.value(),
+					configured.stream().map(p -> Printer.host(p.address())).distinct().toList());
+			case DiscoveryNetwork.Target.Single a -> discovery.checkAddress(a.value());
+		};
+		DiscoveryKind kind = target instanceof DiscoveryNetwork.Target.Single ? DiscoveryKind.ADDRESS
+				: DiscoveryKind.NETWORK;
+		return new DiscoveryView(target.value(), kind, result.durationMs(), result.retried(), result.printers()
 			.stream()
-			.map(f -> new FoundPrinterView(f.address(), f.state(), f.hint(), configured.stream()
+			.map(f -> new FoundPrinterView(f.address(), f.state(), f.hint(), f.reason(), configured.stream()
 				.filter(p -> Printer.host(p.address()).equals(Printer.host(f.address())))
 				.findFirst()
 				.map(p -> new ConfiguredPrinterRef(p.id(), p.name()))

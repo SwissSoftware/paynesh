@@ -68,12 +68,33 @@ class PrinterData {
   final List<({String name, DateTime? lastSeenAt})> stations;
 }
 
+/// What the search found at an address (changes add-printer-discovery,
+/// improve-printer-discovery). [notAnswering] and [notEpson] are only reported
+/// for configured printers and a checked address. States of a newer server
+/// are kept as [other].
+enum FoundState {
+  ready,
+  eposOff,
+  notAnswering,
+  notEpson,
+  other;
+
+  static FoundState parse(Object? value) => switch (value) {
+    'READY' => ready,
+    'EPOS_OFF' => eposOff,
+    'NO_ANSWER' => notAnswering,
+    'NOT_EPSON' => notEpson,
+    _ => other,
+  };
+}
+
 /// A printer found by the network search (change add-printer-discovery).
 class FoundPrinter {
   FoundPrinter({
     required this.address,
-    required this.ready,
+    required this.state,
     this.hint,
+    this.reason,
     this.configuredId,
     this.configuredName,
   });
@@ -82,8 +103,9 @@ class FoundPrinter {
     final configured = json['configuredPrinter'] as Map<String, dynamic>?;
     return FoundPrinter(
       address: json['address'] as String,
-      ready: json['state'] == 'READY',
+      state: FoundState.parse(json['state']),
       hint: json['hint'] as String?,
+      reason: json['reason'] as String?,
       configuredId: configured?['id'] as int?,
       configuredName: configured?['name'] as String?,
     );
@@ -91,11 +113,17 @@ class FoundPrinter {
 
   final String address;
 
-  /// ePOS-Print answers; otherwise it is an Epson printer with ePOS-Print off.
-  final bool ready;
+  final FoundState state;
+
+  /// ePOS-Print answers, so the printer can be added.
+  bool get ready => state == FoundState.ready;
 
   /// Why an ePOS answer was not a plain success, e.g. another device ID.
   final String? hint;
+
+  /// Why the address is no usable printer: "no connection", "no answer in
+  /// time", or "not an Epson printer".
+  final String? reason;
 
   /// The configured printer with this address, if any.
   final int? configuredId;
@@ -104,9 +132,25 @@ class FoundPrinter {
   bool get configured => configuredId != null;
 }
 
-/// The result of a printer search: the network searched ("192.168.1") and
-/// the printers found, in address order.
-typedef PrinterSearch = ({String network, int durationMs, List<FoundPrinter> printers});
+/// The result of a printer search: the network searched ("192.168.1"), or
+/// the address checked when [singleAddress] is true, and the printers found,
+/// in address order. [retried] counts the printers that answered only on the
+/// second, more patient attempt.
+typedef PrinterSearch = ({
+  String network,
+  bool singleAddress,
+  int durationMs,
+  int retried,
+  List<FoundPrinter> printers,
+});
+
+/// The networks of the server to choose from when the admin's device is the
+/// server itself and the server is in several networks (change
+/// improve-printer-discovery, design D4); empty for other errors.
+List<String> searchNetworkChoices(ApiError error) {
+  final networks = error.details['networks'];
+  return networks is List ? [for (final n in networks) n.toString()] : const [];
+}
 
 /// The printers, and the categories that no active printer with tickets on
 /// prints (information only: printing is opt-in per category).
@@ -273,18 +317,19 @@ class PrintersApi {
     }
   }
 
-  /// Searches [network] (first three numbers, e.g. "192.168.1"), or the
-  /// network of this device when it is null or empty. Prints nothing.
+  /// Searches [network] (first three numbers, e.g. "192.168.1"), checks one
+  /// address (e.g. "192.168.1.107"), or searches the network of this device
+  /// when it is null or empty. Prints nothing.
   Future<PrinterSearch> discover({String? network}) async {
     final json = await _api.post('/admin/printers/discover', {
       if (network != null && network.trim().isNotEmpty) 'network': network.trim(),
     }) as Map<String, dynamic>;
     return (
       network: json['network'] as String,
+      singleAddress: json['kind'] == 'ADDRESS',
       durationMs: json['durationMs'] as int,
-      printers: [
-        for (final p in json['printers'] as List) FoundPrinter.fromJson(p as Map<String, dynamic>),
-      ],
+      retried: json['retried'] as int? ?? 0,
+      printers: [for (final p in json['printers'] as List) FoundPrinter.fromJson(p as Map<String, dynamic>)],
     );
   }
 

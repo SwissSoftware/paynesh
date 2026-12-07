@@ -28,6 +28,11 @@ cd backend && ./mvnw spring-boot:run
 cd app && flutter run -d chrome --web-port 5173
 ```
 
+On macOS, a backend started from IntelliJ may not reach printers in the local network, although IntelliJ has the
+"Local Network" permission. Start it from a terminal with `backend/run-local.sh` instead: it opens a debug port
+(attach IntelliJ with a "Remote JVM Debug" configuration to `localhost:5005`) and keeps `adb reverse` set for a phone
+connected by USB, so the app on the phone reaches the backend as `localhost:8081`.
+
 Backend settings come from environment variables: `POS_DB_URL`, `POS_DB_USER`, `POS_DB_PASSWORD`,
 `POS_PORT` (default 8081), `POS_CORS_ALLOWED_ORIGINS` (default `http://localhost:5173`).
 The app reads the backend URL from `--dart-define=API_BASE_URL=...` (default `http://localhost:8081`).

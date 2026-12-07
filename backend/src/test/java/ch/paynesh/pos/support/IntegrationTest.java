@@ -55,6 +55,12 @@ public abstract class IntegrationTest {
 			return new FakeDiscoveryTargets();
 		}
 
+		@Bean
+		@Primary
+		FakeLocalNetworks fakeLocalNetworks() {
+			return new FakeLocalNetworks();
+		}
+
 	}
 
 	@Autowired
@@ -80,6 +86,9 @@ public abstract class IntegrationTest {
 
 	@Autowired
 	protected FakeDiscoveryTargets discoveryTargets;
+
+	@Autowired
+	protected FakeLocalNetworks localNetworks;
 
 	@Autowired
 	protected LoginAddressLimit loginAddressLimit;
@@ -115,6 +124,7 @@ public abstract class IntegrationTest {
 		clock.reset();
 		printing.reset();
 		discoveryTargets.reset();
+		localNetworks.reset();
 		loginAddressLimit.reset();
 	}
 

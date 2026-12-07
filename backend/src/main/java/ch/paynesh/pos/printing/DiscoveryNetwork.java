@@ -1,15 +1,31 @@
 package ch.paynesh.pos.printing;
 
+import java.util.List;
+import java.util.function.Supplier;
 import java.util.regex.Pattern;
 
 import ch.paynesh.pos.common.ApiException;
 
 /**
- * Which /24 network the printer search covers (add-printer-discovery, design D3): the one the admin entered, else the
- * one of the admin's device. Only private networks are searched, so the server never probes addresses outside the
- * restaurant.
+ * What the printer search covers (add-printer-discovery, design D3; improve-printer-discovery, design D3, D4): the
+ * /24 network or single address the admin entered, else the network of the admin's device, or of this server when the
+ * admin's device is the server itself. Only private networks are searched, so the server never probes addresses
+ * outside the restaurant.
  */
 final class DiscoveryNetwork {
+
+	/** A /24 network as its first three octets, e.g. "192.168.1", or one address, e.g. "192.168.1.107". */
+	sealed interface Target {
+
+		String value();
+
+		record Network(String value) implements Target {
+		}
+
+		record Single(String value) implements Target {
+		}
+
+	}
 
 	private static final Pattern NETWORK = Pattern.compile("(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3})");
 
@@ -17,42 +33,74 @@ final class DiscoveryNetwork {
 
 	static final String FIELD = "network";
 
+	static final String INVALID = "Enter a private network (e.g. 192.168.1) or a printer address (e.g. 192.168.1.107)";
+
+	static final String UNKNOWN = "Enter the network to search, e.g. 192.168.1";
+
+	/** The member of the 400 problem response that lists this server's networks to choose from. */
+	static final String NETWORKS = "networks";
+
 	private DiscoveryNetwork() {
 	}
 
 	/**
-	 * The network as its first three octets, e.g. "192.168.1".
+	 * What to search.
 	 * @param given what the admin entered, or null/blank
 	 * @param forwardedFor the {@code X-Forwarded-For} header set by the reverse proxy, or null
 	 * @param remoteAddress the address of the connection
+	 * @param localNetworks this server's private networks, asked only when the admin's device is the server itself
 	 */
-	static String resolve(String given, String forwardedFor, String remoteAddress) {
+	static Target resolve(String given, String forwardedFor, String remoteAddress,
+			Supplier<List<String>> localNetworks) {
 		if (given != null && !given.isBlank()) {
-			var m = NETWORK.matcher(given.trim());
-			if (!m.matches() || !isPrivate(octets(m, 3))) {
-				throw ApiException.validation(FIELD,
-						"Enter a private network as its first three numbers, e.g. 192.168.1");
+			String g = given.trim();
+			var network = NETWORK.matcher(g);
+			if (network.matches() && isPrivate(octets(network, 3))) {
+				return new Target.Network(g);
 			}
-			return given.trim();
+			var address = ADDRESS.matcher(g);
+			if (address.matches() && isPrivate(octets(address, 4))) {
+				return new Target.Single(g);
+			}
+			throw ApiException.validation(FIELD, INVALID);
 		}
 		String client = remoteAddress;
 		if (forwardedFor != null && !forwardedFor.isBlank()) {
 			String[] hops = forwardedFor.split(",");
 			client = hops[hops.length - 1].trim();
 		}
+		if (isLoopback(client)) {
+			return ownNetwork(localNetworks.get());
+		}
 		var m = client == null ? null : ADDRESS.matcher(client);
 		if (m == null || !m.matches()) {
-			throw unknown();
+			throw ApiException.validation(FIELD, UNKNOWN);
 		}
 		int[] o = octets(m, 4);
-		if (o[3] > 255 || !isPrivate(o)) {
-			throw unknown();
+		if (!isPrivate(o)) {
+			throw ApiException.validation(FIELD, UNKNOWN);
 		}
-		return o[0] + "." + o[1] + "." + o[2];
+		return new Target.Network(o[0] + "." + o[1] + "." + o[2]);
 	}
 
-	private static ApiException unknown() {
-		return ApiException.validation(FIELD, "Enter the network to search, e.g. 192.168.1");
+	/** The server's only network; with several, the admin chooses (design D4). */
+	private static Target ownNetwork(List<String> networks) {
+		if (networks.size() == 1) {
+			return new Target.Network(networks.get(0));
+		}
+		if (networks.isEmpty()) {
+			throw ApiException.validation(FIELD, UNKNOWN);
+		}
+		throw ApiException.validation(FIELD, "Enter the network to search, e.g. " + String.join(" or ", networks))
+			.with(NETWORKS, networks);
+	}
+
+	static boolean isLoopback(String client) {
+		if (client == null) {
+			return false;
+		}
+		String c = client.trim();
+		return c.startsWith("127.") || c.equals("::1") || c.equals("0:0:0:0:0:0:0:1") || c.equals("[::1]");
 	}
 
 	private static int[] octets(java.util.regex.Matcher m, int count) {
@@ -64,7 +112,7 @@ final class DiscoveryNetwork {
 	}
 
 	/** 10.0.0.0/8, 172.16.0.0/12, or 192.168.0.0/16, with every octet 0 to 255. */
-	private static boolean isPrivate(int[] o) {
+	static boolean isPrivate(int[] o) {
 		for (int x : o) {
 			if (x > 255) {
 				return false;

@@ -528,6 +528,70 @@ void main() {
         expect(find.byKey(const Key('printer-found-add-10.0.5.20')), findsOneWidget);
       });
 
+      testWidgets('a configured printer that does not answer is shown with the reason', (tester) async {
+        final (app, _, _) = await start(tester, admin: true);
+        app.backend.addPrinter('Bar', address: '192.168.1.50');
+        app.backend.discoveryRetried = 1;
+        app.backend.foundPrinters['192.168.1'] = [
+          {'address': '192.168.1.50', 'state': 'NO_ANSWER', 'reason': 'no connection'},
+          {'address': '192.168.1.100', 'state': 'READY'},
+        ];
+        await open(tester, 'Printers');
+
+        await openSearch(tester);
+
+        expect(tester.widget<Text>(find.byKey(const Key('printer-search-summary'))).data,
+            'Searched 192.168.1.x in 2.8 s (1 answered slowly)');
+        final status = tester.widget<Text>(find.byKey(const Key('printer-found-status-192.168.1.50')));
+        expect(status.data, 'Bar · Not answering: no connection');
+        expect(status.style?.color, Theme.of(tester.element(find.byType(AlertDialog))).colorScheme.error);
+        expect(find.byKey(const Key('printer-found-add-192.168.1.50')), findsNothing);
+        expect(find.byKey(const Key('printer-found-add-192.168.1.100')), findsOneWidget);
+      });
+
+      testWidgets('one address is checked and explained', (tester) async {
+        final (app, _, _) = await start(tester, admin: true);
+        app.backend.foundPrinters['192.168.1.1'] = [
+          {'address': '192.168.1.1', 'state': 'NOT_EPSON', 'reason': 'not an Epson printer'},
+        ];
+        await open(tester, 'Printers');
+        await openSearch(tester);
+
+        await tester.enterText(find.byKey(const Key('printer-search-network')), '192.168.1.199');
+        await tester.tap(find.byKey(const Key('printer-search-start')));
+        await tester.pumpAndSettle();
+        expect(tester.widget<Text>(find.byKey(const Key('printer-search-summary'))).data,
+            'Checked 192.168.1.199 in 2.8 s');
+        expect(find.text('Not answering: no connection'), findsOneWidget);
+
+        await tester.enterText(find.byKey(const Key('printer-search-network')), '192.168.1.1');
+        await tester.tap(find.byKey(const Key('printer-search-start')));
+        await tester.pumpAndSettle();
+        expect(find.text('not an Epson printer'), findsOneWidget);
+        expect(find.byKey(const Key('printer-found-add-192.168.1.1')), findsNothing);
+        expect(app.backend.discoverRequests, [null, '192.168.1.199', '192.168.1.1']);
+      });
+
+      testWidgets('with several server networks the admin taps one', (tester) async {
+        final (app, _, _) = await start(tester, admin: true);
+        app.backend.discoveryDeviceNetwork = null;
+        app.backend.discoveryServerNetworks = ['192.168.1', '10.0.5'];
+        app.backend.foundPrinters['10.0.5'] = [
+          {'address': '10.0.5.20', 'state': 'READY'},
+        ];
+        await open(tester, 'Printers');
+
+        await openSearch(tester);
+        expect(find.text('Enter the network to search, e.g. 192.168.1 or 10.0.5'), findsOneWidget);
+
+        await tester.tap(find.byKey(const Key('printer-search-choice-10.0.5')));
+        await tester.pumpAndSettle();
+
+        expect(app.backend.discoverRequests, [null, '10.0.5']);
+        expect(find.byKey(const Key('printer-found-add-10.0.5.20')), findsOneWidget);
+        expect(find.byKey(const Key('printer-search-choice-10.0.5')), findsNothing);
+      });
+
       testWidgets('Open setup opens the printer\'s web configuration', (tester) async {
         final backend = FakeBackend()..addStaff('boss', 'admin', '1111');
         backend.sessions['t'] = backend.staff.first;

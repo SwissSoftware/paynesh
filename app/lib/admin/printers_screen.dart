@@ -580,7 +580,8 @@ class _PrinterFormDialogState extends State<_PrinterFormDialog> {
 }
 
 /// Searches the network of this device (or another one entered) for Epson
-/// printers and lists them; pops with the address of a printer to add.
+/// printers, or checks one address, and lists them with the configured
+/// printers' state; pops with the address of a printer to add.
 class _SearchDialog extends StatefulWidget {
   const _SearchDialog({required this.api, required this.openUrl});
 
@@ -597,6 +598,9 @@ class _SearchDialogState extends State<_SearchDialog> {
   String? _networkError;
   String? _error;
   bool _busy = false;
+
+  /// The server's networks to choose from (change improve-printer-discovery).
+  List<String> _choices = const [];
 
   @override
   void initState() {
@@ -615,6 +619,7 @@ class _SearchDialogState extends State<_SearchDialog> {
       _busy = true;
       _networkError = null;
       _error = null;
+      _choices = const [];
     });
     try {
       final result = await widget.api.discover(network: _network.text);
@@ -625,6 +630,7 @@ class _SearchDialogState extends State<_SearchDialog> {
           _result = null;
           _networkError = e.fieldErrors['network'];
           _error = _networkError == null ? e.message : null;
+          _choices = searchNetworkChoices(e);
         });
       }
     } finally {
@@ -632,35 +638,70 @@ class _SearchDialogState extends State<_SearchDialog> {
     }
   }
 
+  void _choose(String network) {
+    _network.text = network;
+    _search();
+  }
+
   Widget _row(FoundPrinter p) {
-    final Widget? action;
+    Widget? action;
     final String status;
-    if (p.configured) {
-      status = 'Added as ${p.configuredName}';
-      action = null;
-    } else if (p.ready) {
-      status = 'ePOS-Print ready';
-      action = FilledButton.tonal(
-        key: Key('printer-found-add-${p.address}'),
-        onPressed: () => Navigator.pop(context, p.address),
-        child: const Text('Add'),
-      );
-    } else {
-      status = 'Epson printer, ePOS-Print off: enable it in its web configuration, then search again';
-      action = TextButton(
-        key: Key('printer-found-setup-${p.address}'),
-        onPressed: () => widget.openUrl(Uri.parse('http://${p.address}/')),
-        child: const Text('Open setup'),
-      );
+    var problem = false;
+    switch (p.state) {
+      case FoundState.ready:
+        status = p.configured ? 'Added as ${p.configuredName}' : 'ePOS-Print ready';
+        if (!p.configured) {
+          action = FilledButton.tonal(
+            key: Key('printer-found-add-${p.address}'),
+            onPressed: () => Navigator.pop(context, p.address),
+            child: const Text('Add'),
+          );
+        }
+      case FoundState.eposOff:
+        status = [
+          if (p.configured) 'Added as ${p.configuredName}',
+          'Epson printer, ePOS-Print off: enable it in its web configuration, then search again',
+        ].join(' · ');
+        problem = p.configured;
+        action = TextButton(
+          key: Key('printer-found-setup-${p.address}'),
+          onPressed: () => widget.openUrl(Uri.parse('http://${p.address}/')),
+          child: const Text('Open setup'),
+        );
+      case FoundState.notAnswering:
+        status = [
+          if (p.configured) p.configuredName!,
+          'Not answering${p.reason == null ? '' : ': ${p.reason}'}',
+        ].join(' · ');
+        problem = true;
+      case FoundState.notEpson:
+      case FoundState.other:
+        status = [if (p.configured) p.configuredName!, p.reason ?? 'Not an Epson printer'].join(' · ');
+        problem = true;
     }
     return ListTile(
       key: Key('printer-found-${p.address}'),
       contentPadding: EdgeInsets.zero,
-      leading: Icon(p.ready ? Icons.print_outlined : Icons.print_disabled_outlined),
+      leading: Icon(
+        p.ready ? Icons.print_outlined : Icons.print_disabled_outlined,
+        color: problem ? Theme.of(context).colorScheme.error : null,
+      ),
       title: Text(p.address),
-      subtitle: Text([status, ?p.hint].join('\n')),
+      subtitle: Text(
+        [status, ?p.hint].join('\n'),
+        key: Key('printer-found-status-${p.address}'),
+        style: problem ? TextStyle(color: Theme.of(context).colorScheme.error) : null,
+      ),
       trailing: action,
     );
+  }
+
+  String _summary(PrinterSearch result) {
+    final seconds = (result.durationMs / 1000).toStringAsFixed(1);
+    final slow = result.retried == 0 ? '' : ' (${result.retried} answered slowly)';
+    return result.singleAddress
+        ? 'Checked ${result.network} in $seconds s$slow'
+        : 'Searched ${result.network}.x in $seconds s$slow';
   }
 
   @override
@@ -681,10 +722,10 @@ class _SearchDialogState extends State<_SearchDialog> {
                   child: TextField(
                     key: const Key('printer-search-network'),
                     controller: _network,
-                    keyboardType: TextInputType.number,
+                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
                     decoration: InputDecoration(
                       labelText: 'Network',
-                      hintText: 'This device\'s network, or e.g. 192.168.1',
+                      hintText: 'This device\'s network, e.g. 192.168.1, or one printer address',
                       errorText: _networkError,
                       errorMaxLines: 3,
                     ),
@@ -702,6 +743,21 @@ class _SearchDialogState extends State<_SearchDialog> {
                 ),
               ],
             ),
+            if (_choices.isNotEmpty && !_busy)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Wrap(
+                  spacing: 8,
+                  children: [
+                    for (final n in _choices)
+                      ActionChip(
+                        key: Key('printer-search-choice-$n'),
+                        label: Text('$n.x'),
+                        onPressed: () => _choose(n),
+                      ),
+                  ],
+                ),
+              ),
             const SizedBox(height: 16),
             if (_busy)
               const Row(
@@ -715,7 +771,7 @@ class _SearchDialogState extends State<_SearchDialog> {
               Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error))
             else if (result != null) ...[
               Text(
-                'Searched ${result.network}.x in ${(result.durationMs / 1000).toStringAsFixed(1)} s',
+                _summary(result),
                 key: const Key('printer-search-summary'),
                 style: Theme.of(context).textTheme.bodySmall,
               ),

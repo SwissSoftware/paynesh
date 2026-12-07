@@ -33,6 +33,74 @@ void main() {
     expect((bar.configured, bar.configuredId, bar.configuredName), (true, 3, 'Bar'));
   });
 
+  test('not answering, not Epson, and unknown states parse with their reason', () {
+    final gone = FoundPrinter.fromJson({
+      'address': '192.168.1.50',
+      'state': 'NO_ANSWER',
+      'reason': 'no connection',
+      'configuredPrinter': {'id': 3, 'name': 'Bar'},
+    });
+    final router = FoundPrinter.fromJson({
+      'address': '192.168.1.1',
+      'state': 'NOT_EPSON',
+      'reason': 'not an Epson printer',
+    });
+    final future = FoundPrinter.fromJson({'address': '192.168.1.9', 'state': 'SOMETHING_NEW'});
+
+    expect(
+      (gone.state, gone.ready, gone.reason, gone.configuredName),
+      (FoundState.notAnswering, false, 'no connection', 'Bar'),
+    );
+    expect((router.state, router.reason), (FoundState.notEpson, 'not an Epson printer'));
+    expect((future.state, future.ready), (FoundState.other, false));
+  });
+
+  test('the search result tells a checked address and slow printers', () async {
+    final api = PrintersApi(
+      ApiClient(
+        baseUrl: 'http://pos',
+        tokenStore: InMemoryTokenStore(),
+        httpClient: MockClient(
+          (r) async => http.Response(
+            jsonEncode({
+              'network': '192.168.1.107',
+              'kind': 'ADDRESS',
+              'durationMs': 1200,
+              'retried': 1,
+              'printers': [
+                {'address': '192.168.1.107', 'state': 'READY'},
+              ],
+            }),
+            200,
+            headers: {'content-type': 'application/json'},
+          ),
+        ),
+      ),
+    );
+
+    final result = await api.discover(network: ' 192.168.1.107 ');
+
+    expect((result.network, result.singleAddress, result.retried), ('192.168.1.107', true, 1));
+    expect(result.printers.single.ready, isTrue);
+  });
+
+  test('the server networks to choose from are read from the error', () {
+    expect(
+      searchNetworkChoices(
+        ApiError(
+          400,
+          'Validation failed',
+          {'network': 'Enter the network'},
+          {
+            'networks': ['192.168.1', '10.0.5'],
+          },
+        ),
+      ),
+      ['192.168.1', '10.0.5'],
+    );
+    expect(searchNetworkChoices(ApiError(400, 'Validation failed')), isEmpty);
+  });
+
   group('open tickets', () {
     final requests = <http.Request>[];
     var answer = http.Response('', 204);
