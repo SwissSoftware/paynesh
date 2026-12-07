@@ -36,15 +36,20 @@ New column `menu_item.fill_color SMALLINT NULL` (migration `V22__item_fill_color
 `ItemRequest.fillColor` is sent on every create/update by the app (the dialog always knows the current value). A missing field means `null` = automatic, like `description`. The deactivate-instead path in `_offerDeactivation` builds an `ItemInput` from the item and must pass `fillColor` along so it is not reset.
 
 ### D5 – Colour picker widget
-A `Wrap` of 28 px circles: first an "Automatic" circle (outlined, `Icons.auto_awesome` or `format_color_reset`), then the ten palette colours, selected one with a check mark and thicker border. Keys `item-color-auto` and `item-color-<index>` for tests. Tooltip/semantics label "Automatic" / "Colour <n>". The 96 px preview placeholder shows the effective fill when no image is set, so the admin sees the result immediately (automatic shows the neutral placeholder, since the position-based colour is not known in the dialog).
+A `Wrap` of 28 px circles: first an "Automatic" circle (outlined, `Icons.auto_awesome` or `format_color_reset`), then the ten palette colours, selected one with a check mark and thicker border. Keys `item-color-auto` and `item-color-<index>` for tests. Tooltip/semantics label "Automatic" / "Colour <n>". The 96 px preview placeholder shows the effective fill when no image is set, so the admin sees the result immediately; for "Automatic" it shows the automatic colour passed in by the screen (D7). New items and inactive items show the neutral placeholder for "Automatic", since they have no position in the waiter view yet.
 
 ### D6 – Waiter view
 `MenuItemData` gets `fillColor`; `fillOf` in `MenuBrowser` uses `itemFillColors[item.fillColor]` when set and in range, else the position-based colour. Out-of-range values (newer server, older app) fall back to automatic.
+
+### D7 – Effective colour in the admin
+A shared function `fillIndexes(categories)` in `menu_browser.dart` returns, for each item id, its palette index: the chosen `fillColor` when set and in range, else the position among all items in category display order modulo the palette size. `MenuBrowser` and `MenuAdminScreen` both use it, so the admin and the waiter view cannot drift apart. The admin API returns items ordered by `category_id` and includes inactive ones, so `MenuAdminScreen` feeds the function its categories in display order with only their active items in display order. `_Thumbnail` shows the effective fill (no icon change needed) when there is no image; inactive items without a chosen colour stay neutral. `ItemDialog` receives the item's automatic index (`null` for new or inactive items) and uses it in the preview and as the fill of the "Automatic" circle.
+*Alternative:* return the effective colour from the backend. Rejected: the palette and the position rule live in the app (D3), and the backend would have to duplicate them.
 
 ## Risks / Trade-offs
 
 - [Palette reordered later shifts stored colours] → Comment on `itemFillColors` and the backend constant; append only.
 - [Chosen colours remove the "neighbours differ" guarantee] → Intended: the admin decided. Automatic items are unchanged.
+- [An item's automatic colour changes when other items are added, moved, or deactivated] → Inherent to "by position"; the admin list reloads after every change, so it always shows the current colour.
 - [Reorder by drag on a phone is fiddly] → Drag handles stay as on wide screens; long lists still scroll. Acceptable for now.
 
 ## Migration Plan

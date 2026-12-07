@@ -68,11 +68,13 @@ class FakeBackend {
     String? imageUrl,
     int? durationMin,
     String vatRate = '8.1',
+    int? fillColor,
   }) {
     final id = _nextMenuId++;
     items.add({
       'durationMin': durationMin,
       'vatRate': vatRate,
+      'fillColor': fillColor,
       'id': id,
       'categoryId': categoryId,
       'name': name,
@@ -103,6 +105,7 @@ class FakeBackend {
                     'imageUrl': i['imageUrl'],
                     'durationMin': i['durationMin'],
                     'vatRate': i['vatRate'],
+                    'fillColor': i['fillColor'],
                   },
             ],
           },
@@ -155,6 +158,7 @@ class FakeBackend {
         active: body['active'] as bool? ?? true,
         durationMin: body['durationMin'] as int?,
         vatRate: body['vatRate'] as String? ?? '8.1',
+        fillColor: body['fillColor'] as int?,
       );
       return _json(201, items.firstWhere((i) => i['id'] == id));
     }
@@ -190,7 +194,8 @@ class FakeBackend {
         ..['price'] = body['price']
         ..['active'] = body['active']
         ..['durationMin'] = body['durationMin']
-        ..['vatRate'] = body['vatRate'] ?? i['vatRate'];
+        ..['vatRate'] = body['vatRate'] ?? i['vatRate']
+        ..['fillColor'] = body['fillColor'];
       return _json(200, i);
     }
     return null;
@@ -203,6 +208,8 @@ class FakeBackend {
       'durationMin': 'Duration must be between 5 and 600 minutes',
     if (!RegExp(r'^\d{1,5}(\.\d{1,2})?$').hasMatch(b['price'] as String? ?? ''))
       'price': 'Price must be at least 0.00 with at most two decimals',
+    if (b['fillColor'] != null && ((b['fillColor'] as int) < 0 || (b['fillColor'] as int) > 9))
+      'fillColor': 'Fill colour must be between 0 and 9, or empty for automatic',
   };
 
   // --- orders

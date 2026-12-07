@@ -20,6 +20,7 @@ import org.springframework.web.multipart.MultipartFile;
 import ch.paynesh.pos.common.Money;
 import ch.paynesh.pos.common.VatRates;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
@@ -51,25 +52,30 @@ public class MenuAdminController {
 	public record OrderRequest(@NotNull List<Long> ids) {
 	}
 
+	static final String FILL_COLOR_DESCRIPTION = "Index into the tile fill palette (0-9); null = automatic by position";
+
 	/** {@code vatRate} is a percentage such as "8.1"; {@code durationMin} is optional for any item. */
 	public record ItemView(long id, long categoryId, String name, String price, String description,
-			int displayOrder, boolean active, String imageUrl, Integer durationMin, String vatRate) {
+			int displayOrder, boolean active, String imageUrl, Integer durationMin, String vatRate,
+			@Schema(description = FILL_COLOR_DESCRIPTION) Integer fillColor) {
 
 		static ItemView of(MenuItem i) {
 			return new ItemView(i.id(), i.categoryId(), i.name(), Money.format(i.priceRappen()),
 					i.description(), i.displayOrder(), i.active(), imageUrlFor(i.imageRef()), i.durationMin(),
-					VatRates.format(i.vatRatePermille()));
+					VatRates.format(i.vatRatePermille()), i.fillColor());
 		}
 
 	}
 
+	/** A missing {@code fillColor} means automatic, like a missing description (design D4). */
 	public record ItemRequest(@NotNull Long categoryId, @NotBlank @Size(max = 80) String name,
 			@NotNull(message = "Price is required") String price, @Size(max = 200) String description,
-			Boolean active, Integer durationMin, String vatRate) {
+			Boolean active, Integer durationMin, String vatRate,
+			@Schema(description = FILL_COLOR_DESCRIPTION) Integer fillColor) {
 
 		MenuAdminService.ItemInput toInput() {
 			return new MenuAdminService.ItemInput(categoryId, name, price, description,
-					active == null || active, durationMin, vatRate);
+					active == null || active, durationMin, vatRate, fillColor);
 		}
 
 	}

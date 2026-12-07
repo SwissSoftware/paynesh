@@ -26,7 +26,7 @@ Admins SHALL be able to manage categories and items on screens narrower than 720
 - **THEN** categories and items are shown side by side as before
 
 ### Requirement: Item fill colour
-Admins SHALL be able to choose a fill colour for each item from the fixed palette of compact tiles, or "Automatic". "Automatic" is the default and keeps the colour picked by position. The choice SHALL be offered in the item dialog next to the image upload and SHALL be saved with the item. A colour outside the palette SHALL be rejected.
+Admins SHALL be able to choose a fill colour for each item from the fixed palette of compact tiles, or "Automatic". "Automatic" is the default and keeps the colour picked by position. The choice SHALL be offered in the item dialog next to the image upload and SHALL be saved with the item. A colour outside the palette SHALL be rejected. For an item without image, the menu admin SHALL show its effective fill colour (chosen, or automatic by position) in the item list and in the item dialog, the same colour as in the waiter view. An inactive item without a chosen colour SHALL be shown neutral.
 
 #### Scenario: Choose a colour
 - **WHEN** an admin opens "Cola", chooses the yellow palette colour next to the image upload, and saves
@@ -43,6 +43,18 @@ Admins SHALL be able to choose a fill colour for each item from the fixed palett
 #### Scenario: Invalid colour rejected
 - **WHEN** a client saves an item with a colour that is not in the palette
 - **THEN** the system rejects it with a validation error, and the item stays unchanged
+
+#### Scenario: Automatic colour visible in the menu admin
+- **WHEN** "Cola" is active, has no image, and uses "Automatic"
+- **THEN** the menu admin shows "Cola" in the item list and in its item dialog with the same fill colour as its tile in the waiter view
+
+#### Scenario: Chosen colour visible in the menu admin
+- **WHEN** an admin chose yellow for "Lager", which has no image
+- **THEN** the menu admin shows "Lager" in yellow in the item list
+
+#### Scenario: Inactive item without colour
+- **WHEN** "Tiramisu" is inactive, has no image, and uses "Automatic"
+- **THEN** the menu admin shows "Tiramisu" with the neutral placeholder
 
 #### Scenario: Colour kept with an image
 - **WHEN** "Margherita" has a chosen colour and an image, and the admin later removes the image

@@ -78,7 +78,7 @@ class SendOrderTest extends OrderTestSupport {
 	@Test
 	void laterMenuChangesDoNotChangeASentOrder() throws Exception {
 		long order = sendOrder(anna, "12", line(cola, 1));
-		menu.updateItem(cola, drinks, "Coca-Cola", 500, null, true, null, 81);
+		menu.updateItem(cola, drinks, "Coca-Cola", 500, null, true, null, 81, null);
 
 		as(anna, get("/orders/" + order))
 			.andExpect(jsonPath("$.lines[0].name").value("Cola"))
@@ -118,7 +118,7 @@ class SendOrderTest extends OrderTestSupport {
 
 	@Test
 	void inactiveItemsRejectTheWholeOrder() throws Exception {
-		menu.updateItem(cola, drinks, "Cola", 450, null, false, null, 81);
+		menu.updateItem(cola, drinks, "Cola", 450, null, false, null, 81, null);
 
 		send(anna, "12", line(margherita, 1), line(cola, 1), line(cola, 2)).andExpect(status().isConflict())
 			.andExpect(jsonPath("$.detail").value("Cola no longer available"))
@@ -141,7 +141,7 @@ class SendOrderTest extends OrderTestSupport {
 
 	@Test
 	void inactiveAndDeletedItemsAreReportedTogether() throws Exception {
-		menu.updateItem(cola, drinks, "Cola", 450, null, false, null, 81);
+		menu.updateItem(cola, drinks, "Cola", 450, null, false, null, 81, null);
 
 		send(anna, "12", line(cola, 1), line(999999, 1)).andExpect(status().isConflict())
 			.andExpect(jsonPath("$.detail").value("Cola, deleted items no longer available"))

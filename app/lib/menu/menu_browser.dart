@@ -20,6 +20,10 @@ const categoryColors = [
 /// Fill colours of tiles without image, assigned to items in menu order so
 /// neighbours differ (spec menu-catalog, "Compact coloured tiles without
 /// image"). Light tints, each readable with [itemTextColor] (≥ 4.5:1).
+///
+/// Admins store an index into this list as an item's `fillColor`, so it is
+/// append only: never reorder or remove entries (the backend's
+/// `MenuAdminService.FILL_COLOR_COUNT` matches its length).
 const itemFillColors = [
   Color(0xFFFFE0B2),
   Color(0xFFBBDEFB),
@@ -32,6 +36,19 @@ const itemFillColors = [
   Color(0xFFFFECB3),
   Color(0xFFC5CAE9),
 ];
+
+/// The index into [itemFillColors] of each item, given all items of the
+/// waiter menu (active only) in display order: the admin's choice, else by
+/// position so neighbours differ. Unknown indexes (newer server) fall back to
+/// the position. Shared by the waiter view and the menu admin so both show the
+/// same colour (change mobile-menu-admin-tile-colors, design D7).
+Map<int, int> fillIndexes(Iterable<({int id, int? fillColor})> itemsInMenuOrder) => {
+  for (final (i, item) in itemsInMenuOrder.indexed)
+    item.id: switch (item.fillColor) {
+      final int chosen when chosen >= 0 && chosen < itemFillColors.length => chosen,
+      _ => i % itemFillColors.length,
+    },
+};
 
 /// Text colour on [itemFillColors].
 const itemTextColor = Colors.black87;
@@ -69,11 +86,12 @@ class _MenuBrowserState extends State<MenuBrowser> {
       for (final c in shown)
         for (final _ in c.items) colorOf[c.id]!,
     ];
-    // Also by the position in the full menu, so an item keeps its fill when filtered.
-    final fillOf = {
-      for (final (i, item) in [for (final c in categories) ...c.items].indexed)
-        item.id: itemFillColors[i % itemFillColors.length],
-    };
+    // By the position in the full menu, so an item keeps its fill when filtered.
+    final fills = fillIndexes([
+      for (final c in categories)
+        for (final item in c.items) (id: item.id, fillColor: item.fillColor),
+    ]);
+    final fillOf = {for (final e in fills.entries) e.key: itemFillColors[e.value]};
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,

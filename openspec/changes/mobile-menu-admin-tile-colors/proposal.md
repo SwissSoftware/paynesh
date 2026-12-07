@@ -11,6 +11,7 @@ The menu admin screen puts the categories in a fixed 280 px column next to the i
 - Each item gets an optional fill colour, chosen from the existing fill palette. Without a choice the item keeps today's automatic colour by position.
 - The item dialog shows a colour picker next to the image upload, with the palette colours and "Automatic". Choosing "Automatic" removes the custom colour.
 - The waiter menu view (and every other view built on the menu tiles) uses the chosen colour for compact tiles; category border colours stay automatic.
+- The menu admin shows each item's effective tile colour when it has no image: the thumbnail in the item list and the preview in the item dialog use the chosen colour, or the automatic colour by position, so admins see which colour the waiter view uses. Inactive items without a chosen colour stay neutral, since they are not in the waiter view.
 - The admin and waiter menu APIs return the colour; the admin API accepts it on create and update.
 
 Out of scope: free colour choice outside the palette (contrast must stay guaranteed), choosing category border colours, colours for image tiles.
@@ -23,7 +24,7 @@ None.
 
 ### Modified Capabilities
 
-- `menu-catalog`: "Admin manages items" gains the optional fill colour and use on smartphones; "Compact coloured tiles without image" uses a chosen colour before the automatic one.
+- `menu-catalog`: "Admin manages items" gains the optional fill colour and use on smartphones; the admin shows the effective tile colour; "Compact coloured tiles without image" uses a chosen colour before the automatic one.
 
 ## Impact
 
