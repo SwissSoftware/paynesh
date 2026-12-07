@@ -1,0 +1,15 @@
+{
+  "description": "ESC/POS real-time status (DLE EOT 1, 2, 4) and the printer state it means (change add-escpos-printers, design D3/D6). A byte is valid when (b & 0x93) == 0x12; null means no (valid) answer. Shared by the backend (EscPosStatusTest) and the app (escpos_status_test.dart).",
+  "vectors": [
+    { "name": "ready", "n1": 18, "n2": 18, "n4": 18, "state": "READY" },
+    { "name": "offline bit only", "n1": 26, "n2": 18, "n4": 18, "state": "OFFLINE" },
+    { "name": "cover open", "n1": 26, "n2": 22, "n4": 18, "state": "COVER_OPEN" },
+    { "name": "paper end stop (n=2 bit 5)", "n1": 26, "n2": 50, "n4": 18, "state": "PAPER_END" },
+    { "name": "paper end sensor (n=4 bits 5-6)", "n1": 18, "n2": 18, "n4": 114, "state": "PAPER_END" },
+    { "name": "paper near end prints anyway", "n1": 18, "n2": 18, "n4": 30, "state": "PAPER_NEAR_END" },
+    { "name": "cover open wins over paper end", "n1": 26, "n2": 54, "n4": 114, "state": "COVER_OPEN" },
+    { "name": "no answer at all", "n1": null, "n2": null, "n4": null, "state": "UNKNOWN" },
+    { "name": "invalid bytes are ignored", "n1": 0, "n2": 255, "n4": 1, "state": "UNKNOWN" },
+    { "name": "only n=4 answered, near end", "n1": null, "n2": null, "n4": 30, "state": "PAPER_NEAR_END" }
+  ]
+}
