@@ -61,7 +61,7 @@ class PosApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'paynesh POS',
-      theme: ThemeData(colorSchemeSeed: Colors.teal, useMaterial3: true),
+      theme: ThemeData(colorSchemeSeed: Colors.lightBlueAccent, useMaterial3: true),
       // The Print bridge screen (design D10); also opened by its address, e.g.
       // a kiosk window on https://pos.example.ch/#/bridge.
       routes: {
