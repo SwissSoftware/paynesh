@@ -1058,6 +1058,25 @@ class _SearchDialogState extends State<_SearchDialog> {
     );
   }
 
+  Widget _networkField() => TextField(
+        key: const Key('printer-search-network'),
+        controller: _network,
+        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+        decoration: InputDecoration(
+          labelText: 'Network',
+          hintText: 'This device\'s network, e.g. 192.168.1, or one printer address',
+          errorText: _networkError,
+          errorMaxLines: 3,
+        ),
+        onSubmitted: (_) => _busy ? null : _search(),
+      );
+
+  Widget _searchButton() => FilledButton(
+        key: const Key('printer-search-start'),
+        onPressed: _busy ? null : _search,
+        child: const Text('Search'),
+      );
+
   String _summary(PrinterSearch result) {
     final seconds = (result.durationMs / 1000).toStringAsFixed(1);
     final slow = result.retried == 0 ? '' : ' (${result.retried} answered slowly)';
@@ -1069,7 +1088,9 @@ class _SearchDialogState extends State<_SearchDialog> {
   @override
   Widget build(BuildContext context) {
     final result = _result;
+    final compact = MediaQuery.sizeOf(context).width < 600;
     return AlertDialog(
+      scrollable: true,
       title: const Text('Find printers'),
       content: SizedBox(
         width: 480,
@@ -1077,34 +1098,24 @@ class _SearchDialogState extends State<_SearchDialog> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: TextField(
-                    key: const Key('printer-search-network'),
-                    controller: _network,
-                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                    decoration: InputDecoration(
-                      labelText: 'Network',
-                      hintText: 'This device\'s network, e.g. 192.168.1, or one printer address',
-                      errorText: _networkError,
-                      errorMaxLines: 3,
-                    ),
-                    onSubmitted: (_) => _busy ? null : _search(),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Padding(
-                  padding: const EdgeInsets.only(top: 8),
-                  child: FilledButton(
-                    key: const Key('printer-search-start'),
-                    onPressed: _busy ? null : _search,
-                    child: const Text('Search'),
-                  ),
-                ),
-              ],
-            ),
+            if (compact)
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _networkField(),
+                  const SizedBox(height: 8),
+                  Align(alignment: Alignment.centerRight, child: _searchButton()),
+                ],
+              )
+            else
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(child: _networkField()),
+                  const SizedBox(width: 8),
+                  Padding(padding: const EdgeInsets.only(top: 8), child: _searchButton()),
+                ],
+              ),
             if (_choices.isNotEmpty && !_busy)
               Padding(
                 padding: const EdgeInsets.only(top: 8),
@@ -1126,7 +1137,7 @@ class _SearchDialogState extends State<_SearchDialog> {
                 children: [
                   SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2)),
                   SizedBox(width: 12),
-                  Text('Searching… nothing is printed'),
+                  Flexible(child: Text('Searching… nothing is printed')),
                 ],
               )
             else if (_error != null)
@@ -1146,12 +1157,7 @@ class _SearchDialogState extends State<_SearchDialog> {
                   ),
                 )
               else
-                Flexible(
-                  child: ListView(
-                    shrinkWrap: true,
-                    children: [for (final p in result.printers) _row(p)],
-                  ),
-                ),
+                Column(children: [for (final p in result.printers) _row(p)]),
               const SizedBox(height: 12),
               Text(
                 'Reserve a fixed IP for each printer in the router, so its address does not change.',

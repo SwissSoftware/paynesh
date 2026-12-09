@@ -438,6 +438,7 @@ class _TableFormDialogState extends State<_TableFormDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
+      scrollable: true,
       title: Text(_isNew ? 'Add table' : 'Edit table ${widget.table!.number}'),
       content: SizedBox(
         width: 360,

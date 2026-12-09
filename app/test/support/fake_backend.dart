@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
@@ -612,6 +613,9 @@ class FakeBackend {
   /// Printers that answered only on the second attempt.
   int discoveryRetried = 0;
 
+  /// Holds discovery requests open when a test needs to inspect the searching state.
+  Completer<void>? discoveryGate;
+
   /// A printer that prints the lines of [categoryIds] if [tickets] is on, and
   /// invoice receipts if [receipts] is on (change printer-category-routing).
   int addPrinter(
@@ -1108,6 +1112,9 @@ class FakeBackend {
   Future<http.Response> _handle(http.Request r) async {
     if (offline) throw http.ClientException('Server unreachable', r.url);
     final path = r.url.path;
+    if (path == '/admin/printers/discover') {
+      await discoveryGate?.future;
+    }
     final isJson = r.headers['Content-Type']?.startsWith('application/json') ?? false;
     final body = isJson && r.body.isNotEmpty ? jsonDecode(r.body) as Map<String, dynamic> : null;
 

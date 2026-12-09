@@ -107,6 +107,35 @@ void main() {
           [('12', 'Terrace window'), ('T5', null)]);
     });
 
+    testWidgets('table form keeps its group and save reachable with the keyboard on a phone', (tester) async {
+      final (app, _) = await start(tester, admin: true);
+      app.backend.addTableGroup('Terrace');
+      await openTables(tester);
+      tester.view.physicalSize = const Size(400, 720);
+      await tester.pumpAndSettle();
+      tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+
+      await tester.tap(find.byKey(const Key('table-add')));
+      await tester.pumpAndSettle();
+      tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      await tester.ensureVisible(find.byKey(const Key('table-group')));
+      await tester.tap(find.byKey(const Key('table-group')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Terrace').last);
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const Key('table-number')), 'T1');
+      await tester.ensureVisible(find.byKey(const Key('table-save')));
+      await tester.tap(find.byKey(const Key('table-save')));
+      await tester.pumpAndSettle();
+
+      expect(app.backend.tables.single['groupId'], app.backend.tableGroups.single['id']);
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('a duplicate number shows the field error', (tester) async {
       final (app, _) = await start(tester, admin: true);
       app.backend.addTable('12');

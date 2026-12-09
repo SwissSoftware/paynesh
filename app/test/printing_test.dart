@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:paynesh_pos/admin/printers_api.dart';
@@ -537,6 +539,43 @@ void main() {
         await tester.tap(find.byKey(const Key('printer-search')));
         await tester.pumpAndSettle();
       }
+
+      testWidgets('search status and results stay usable with a phone keyboard', (tester) async {
+        final (app, _, _) = await start(tester, admin: true);
+        app.backend
+          ..discoveryGate = Completer<void>()
+          ..foundPrinters['192.168.1'] = [
+            {'address': '192.168.1.50', 'state': 'READY'},
+            {'address': '192.168.1.51', 'state': 'READY'},
+            {'address': '192.168.1.52', 'state': 'READY'},
+            {'address': '192.168.1.53', 'state': 'READY'},
+          ];
+        app.usbPort.chooser = false;
+        await open(tester, 'Printers');
+
+        await tester.tap(find.byKey(const Key('printer-search')));
+        await tester.pump();
+        tester.view.physicalSize = const Size(400, 720);
+        tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+        tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        await tester.pump();
+
+        expect(find.text('Searching… nothing is printed'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+        app.backend.discoveryGate!.complete();
+        await tester.pumpAndSettle();
+
+        expect(find.byKey(const Key('printer-search-summary')), findsOneWidget);
+        final lastAdd = find.byKey(const Key('printer-found-add-192.168.1.53'));
+        await tester.ensureVisible(lastAdd);
+        expect(tester.getRect(lastAdd).bottom, lessThanOrEqualTo(420));
+        await tester.tap(find.text('Close'));
+        await tester.pumpAndSettle();
+
+        expect(find.byKey(const Key('printer-search-summary')), findsNothing);
+        expect(tester.takeException(), isNull);
+      });
 
       testWidgets('lists ready, ePOS-Print off, and already added printers of this network', (tester) async {
         final (app, _, _) = await start(tester, admin: true);
