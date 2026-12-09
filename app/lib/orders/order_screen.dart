@@ -348,36 +348,41 @@ class _OrderScreenState extends State<OrderScreen> with Polling {
           final selectedGroup = groups.any((g) => g.id == _selectedGroupId)
               ? _selectedGroupId
               : null;
-          return _TableSheet(
-            table: _table,
-            openTables: _store.openTables,
-            tableError: _tableError,
-            enabled: !_sending,
-            tables: selectedGroup == null
-                ? _tables
-                : [
-                    for (final t in _tables)
-                      if (t.groupId == selectedGroup) t,
-                  ],
-            groups: groups,
-            selectedGroupId: selectedGroup,
-            favoriteGroupId: _favoriteGroupId,
-            onSelectGroup: _selectGroup,
-            onFavoriteGroup: _setFavorite,
-            onPick: (t) {
-              close();
-              _switchTo(t.number);
-            },
-            onSubmitted: () {
-              final label = _table.text.trim();
-              if (_tableLabel.hasMatch(label)) {
-                setState(() => _tableError = null);
+          return SafeArea(
+            top: false,
+            left: false,
+            right: false,
+            child: _TableSheet(
+              table: _table,
+              openTables: _store.openTables,
+              tableError: _tableError,
+              enabled: !_sending,
+              tables: selectedGroup == null
+                  ? _tables
+                  : [
+                      for (final t in _tables)
+                        if (t.groupId == selectedGroup) t,
+                    ],
+              groups: groups,
+              selectedGroupId: selectedGroup,
+              favoriteGroupId: _favoriteGroupId,
+              onSelectGroup: _selectGroup,
+              onFavoriteGroup: _setFavorite,
+              onPick: (t) {
                 close();
-                _switchTo(label);
-              } else {
-                setState(() => _tableError = '1 to 10 letters or digits');
-              }
-            },
+                _switchTo(t.number);
+              },
+              onSubmitted: () {
+                final label = _table.text.trim();
+                if (_tableLabel.hasMatch(label)) {
+                  setState(() => _tableError = null);
+                  close();
+                  _switchTo(label);
+                } else {
+                  setState(() => _tableError = '1 to 10 letters or digits');
+                }
+              },
+            ),
           );
         },
       ),
