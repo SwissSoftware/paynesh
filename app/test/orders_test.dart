@@ -194,6 +194,24 @@ void main() {
       expect(app.backend.orders, isEmpty, reason: 'nothing is stored before sending');
     });
 
+    testWidgets('fixed product layout still adds a tapped item to the draft', (tester) async {
+      final (_, menu) = await start(tester, size: const Size(400, 800));
+
+      await tester.tap(find.byKey(const Key('menu-columns-selector')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('3').last);
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<DropdownButton<int>>(find.byKey(const Key('menu-columns-selector'))).value,
+        3,
+      );
+      await tapTile(tester, menu.cola);
+
+      expect(itemCount(tester), '1 item');
+      await toggleLines(tester);
+      expect(draftNames(tester), ['Cola']);
+    });
+
     testWidgets('quantity and note can be changed and a line removed', (tester) async {
       final (_, menu) = await start(tester);
       await tapTile(tester, menu.pizza);

@@ -6,6 +6,8 @@ import 'package:paynesh_pos/api/api_client.dart';
 import 'package:paynesh_pos/auth/token_store.dart';
 import 'package:paynesh_pos/menu/menu_api.dart';
 import 'package:paynesh_pos/menu/menu_browser.dart';
+import 'package:paynesh_pos/menu/menu_models.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'support/app_harness.dart';
 import 'support/fake_backend.dart';
@@ -24,6 +26,40 @@ Future<AppHarness> openMenu(
   await tester.tap(find.text('Menu'));
   await tester.pumpAndSettle();
   return app;
+}
+
+Future<void> selectColumns(WidgetTester tester, int columns) async {
+  await tester.tap(find.byKey(const Key('menu-columns-selector')));
+  await tester.pumpAndSettle();
+  await tester.tap(find.text(columns == 0 ? 'Auto' : '$columns').last);
+  await tester.pumpAndSettle();
+}
+
+List<MenuCategoryData> testMenu({bool withImage = false}) => [
+  MenuCategoryData(
+    id: 1,
+    name: 'Drinks',
+    items: [
+      for (var i = 0; i < 8; i++)
+        MenuItemData(
+          id: i + 1,
+          name: 'Item ${i + 1}',
+          price: '4.50',
+          imageUrl: withImage ? '/images/item.webp' : null,
+        ),
+    ],
+  ),
+];
+
+Future<void> pumpMenuBrowser(WidgetTester tester, List<MenuCategoryData> categories) async {
+  await tester.pumpWidget(
+    MaterialApp(
+      home: Scaffold(
+        body: MenuBrowser(categories: categories, imageUrl: (path) => 'http://backend$path'),
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
 }
 
 void main() {
@@ -96,6 +132,89 @@ void main() {
     expect(fanta.left, greaterThan(cola.left));
     expect(sprite.top, greaterThan(cola.bottom));
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('waiter can choose one through four products per row and return to Auto', (
+    tester,
+  ) async {
+    late List<int> items;
+    await openMenu(tester, size: const Size(400, 800), (b) {
+      final drinks = b.addCategory('Drinks');
+      items = [for (var i = 1; i <= 8; i++) b.addItem(drinks, 'Item $i', '4.50')];
+    });
+
+    expect(find.byKey(const Key('menu-columns-selector')), findsOneWidget);
+    for (final columns in [1, 2, 3, 4]) {
+      await selectColumns(tester, columns);
+      final first = tester.getRect(find.byKey(Key('menu-tile-${items.first}')));
+      for (var i = 1; i < columns; i++) {
+        final sameRow = tester.getRect(find.byKey(Key('menu-tile-${items[i]}')));
+        expect(sameRow.top, first.top);
+        expect(sameRow.left, greaterThan(first.left));
+      }
+      final nextRow = tester.getRect(find.byKey(Key('menu-tile-${items[columns]}')));
+      expect(nextRow.top, greaterThan(first.top));
+    }
+
+    await selectColumns(tester, 0);
+    final selector = tester.widget<DropdownButton<int>>(
+      find.byKey(const Key('menu-columns-selector')),
+    );
+    expect(selector.value, 0);
+    expect(
+      tester.getRect(find.byKey(Key('menu-tile-${items[1]}'))).top,
+      tester.getRect(find.byKey(Key('menu-tile-${items.first}'))).top,
+      reason: 'Auto keeps the existing two-column responsive layout at this width',
+    );
+    expect((await SharedPreferences.getInstance()).getInt('menu_products_per_row'), isNull);
+  });
+
+  testWidgets('fixed image rows have a minimum on phones and a maximum on wide screens', (
+    tester,
+  ) async {
+    late int pizza;
+    await openMenu(tester, size: const Size(400, 800), (b) {
+      pizza = b.addItem(
+        b.addCategory('Pizza'),
+        'Margherita',
+        '18.00',
+        imageUrl: '/images/pizza.webp',
+      );
+    });
+
+    await selectColumns(tester, 4);
+    expect(tester.getSize(find.byKey(Key('menu-tile-$pizza'))).height, greaterThanOrEqualTo(128));
+
+    tester.view.physicalSize = const Size(1280, 900);
+    await tester.pumpAndSettle();
+    await selectColumns(tester, 1);
+    expect(tester.getSize(find.byKey(Key('menu-tile-$pizza'))).height, lessThanOrEqualTo(280));
+  });
+
+  testWidgets('column preference is restored when the menu is recreated', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    await pumpMenuBrowser(tester, testMenu());
+    await selectColumns(tester, 3);
+
+    expect((await SharedPreferences.getInstance()).getInt('menu_products_per_row'), 3);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+    await pumpMenuBrowser(tester, testMenu());
+    expect(
+      tester.widget<DropdownButton<int>>(find.byKey(const Key('menu-columns-selector'))).value,
+      3,
+    );
+  });
+
+  testWidgets('invalid stored column preference falls back to Auto', (tester) async {
+    SharedPreferences.setMockInitialValues({'menu_products_per_row': 5});
+    await pumpMenuBrowser(tester, testMenu());
+
+    expect(
+      tester.widget<DropdownButton<int>>(find.byKey(const Key('menu-columns-selector'))).value,
+      0,
+    );
   });
 
   testWidgets('neighbours differ in colour and keep the category border', (tester) async {
@@ -284,10 +403,15 @@ void main() {
       pizza = b.addItem(pizzas, 'Margherita', '18.00');
     });
 
+    await selectColumns(tester, 1);
     await tester.tap(find.byKey(Key('category-chip-$pizzas')));
     await tester.pumpAndSettle();
     expect(find.byKey(Key('menu-tile-$pizza')), findsOneWidget);
     expect(find.byKey(Key('menu-tile-$cola')), findsNothing);
+    expect(
+      tester.widget<DropdownButton<int>>(find.byKey(const Key('menu-columns-selector'))).value,
+      1,
+    );
 
     await tester.tap(find.byKey(const Key('category-chip-all')));
     await tester.pumpAndSettle();

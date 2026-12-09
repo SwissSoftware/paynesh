@@ -1,6 +1,8 @@
+import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'menu_models.dart';
 
@@ -67,7 +69,42 @@ class MenuBrowser extends StatefulWidget {
 }
 
 class _MenuBrowserState extends State<MenuBrowser> {
+  static const _columnsPreferenceKey = 'menu_products_per_row';
+
   int? _categoryId;
+  int? _productsPerRow;
+  bool _columnSelectionChanged = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _restoreProductsPerRow();
+  }
+
+  Future<void> _restoreProductsPerRow() async {
+    final stored = (await SharedPreferences.getInstance()).getInt(_columnsPreferenceKey);
+    if (!mounted || _columnSelectionChanged || stored == null || stored < 1 || stored > 4) {
+      return;
+    }
+    setState(() => _productsPerRow = stored);
+  }
+
+  void _selectProductsPerRow(int? columns) {
+    setState(() {
+      _columnSelectionChanged = true;
+      _productsPerRow = columns;
+    });
+    unawaited(_saveProductsPerRow(columns));
+  }
+
+  Future<void> _saveProductsPerRow(int? columns) async {
+    final preferences = await SharedPreferences.getInstance();
+    if (columns == null) {
+      await preferences.remove(_columnsPreferenceKey);
+    } else {
+      await preferences.setInt(_columnsPreferenceKey, columns);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -103,6 +140,39 @@ class _MenuBrowserState extends State<MenuBrowser> {
             children: [_chip('All', null), for (final c in categories) _chip(c.name, c.id)],
           ),
         ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
+          child: Row(
+            children: [
+              const Text('Products per row'),
+              const Spacer(),
+              DropdownButton<int>(
+                key: const Key('menu-columns-selector'),
+                value: _productsPerRow ?? 0,
+                isDense: true,
+                items: [
+                  for (final (label, value) in [
+                    ('Auto', 0),
+                    ('1', 1),
+                    ('2', 2),
+                    ('3', 3),
+                    ('4', 4),
+                  ])
+                    DropdownMenuItem(
+                      key: Key('menu-columns-option-$value'),
+                      value: value,
+                      child: Text(label),
+                    ),
+                ],
+                onChanged: (value) {
+                  if (value != null) {
+                    _selectProductsPerRow(value == 0 ? null : value);
+                  }
+                },
+              ),
+            ],
+          ),
+        ),
         Expanded(
           // Rows in display order: tall only where a row has an image, so
           // compact tiles take less space (change open-orders-per-table, design D6).
@@ -110,7 +180,7 @@ class _MenuBrowserState extends State<MenuBrowser> {
             builder: (context, constraints) {
               final width = constraints.maxWidth - 2 * _padding;
               // As SliverGridDelegateWithMaxCrossAxisExtent(maxCrossAxisExtent: 180).
-              final columns = max(1, (width / (_maxTileWidth + _gap)).ceil());
+              final columns = _productsPerRow ?? max(1, (width / (_maxTileWidth + _gap)).ceil());
               final tileWidth = (width - _gap * (columns - 1)) / columns;
               final rows = (items.length / columns).ceil();
               return ListView.builder(
@@ -121,10 +191,17 @@ class _MenuBrowserState extends State<MenuBrowser> {
                   final start = row * columns;
                   final end = min(start + columns, items.length);
                   final withImage = items.sublist(start, end).any((i) => i.imageUrl != null);
+                  final imageRowHeight = tileWidth / _imageAspectRatio;
                   return Padding(
                     padding: EdgeInsets.only(bottom: row == rows - 1 ? 0 : _gap),
                     child: SizedBox(
-                      height: withImage ? tileWidth / _imageAspectRatio : compactTileHeight,
+                      height: withImage
+                          ? _productsPerRow == null
+                                ? imageRowHeight
+                                : imageRowHeight
+                                      .clamp(_minFixedImageRowHeight, _maxFixedImageRowHeight)
+                                      .toDouble()
+                          : compactTileHeight,
                       child: Row(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         spacing: _gap,
@@ -160,6 +237,8 @@ class _MenuBrowserState extends State<MenuBrowser> {
   static const _gap = 12.0;
   static const _maxTileWidth = 180.0;
   static const _imageAspectRatio = 0.8;
+  static const _minFixedImageRowHeight = 128.0;
+  static const _maxFixedImageRowHeight = 280.0;
 
   Widget _chip(String label, int? id) => Padding(
     padding: const EdgeInsets.only(right: 8),
