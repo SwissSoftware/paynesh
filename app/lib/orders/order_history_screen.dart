@@ -41,6 +41,9 @@ class _OrderHistoryScreenState extends State<OrderHistoryScreen> with Polling {
   List<OrderSummary>? _orders;
   String? _error;
   bool _offline = false;
+  final _tableFilter = TextEditingController();
+  final _timeFilter = TextEditingController();
+  final _amountFilter = TextEditingController();
 
   @override
   void initState() {
@@ -83,6 +86,45 @@ class _OrderHistoryScreenState extends State<OrderHistoryScreen> with Polling {
     poll();
   }
 
+  bool get _hasFilters =>
+      _tableFilter.text.isNotEmpty || _timeFilter.text.isNotEmpty || _amountFilter.text.isNotEmpty;
+
+  void _filterChanged(String _) => setState(() {});
+
+  List<OrderSummary> _filterOrders(List<OrderSummary> orders) {
+    final table = _tableFilter.text.trim().toLowerCase();
+    final time = _timeFilter.text.trim();
+    final amountText = _amountFilter.text.trim();
+    final amount = _moneyInRappen(amountText);
+    return orders.where((order) {
+      if (table.isNotEmpty && !(order.tableLabel?.toLowerCase().contains(table) ?? false)) {
+        return false;
+      }
+      if (time.isNotEmpty && !formatTime(order.sentAt).contains(time)) {
+        return false;
+      }
+      if (amountText.isNotEmpty && (amount == null || _moneyInRappen(order.total) != amount)) {
+        return false;
+      }
+      return true;
+    }).toList();
+  }
+
+  void _clearFilters() {
+    _tableFilter.clear();
+    _timeFilter.clear();
+    _amountFilter.clear();
+    setState(() {});
+  }
+
+  @override
+  void dispose() {
+    _tableFilter.dispose();
+    _timeFilter.dispose();
+    _amountFilter.dispose();
+    super.dispose();
+  }
+
   Future<void> _pickDay() async {
     final picked = await showDatePicker(
       context: context,
@@ -120,6 +162,7 @@ class _OrderHistoryScreenState extends State<OrderHistoryScreen> with Polling {
   @override
   Widget build(BuildContext context) {
     final orders = _orders;
+    final filteredOrders = orders == null ? null : _filterOrders(orders);
     final day = _shownDay;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -160,6 +203,58 @@ class _OrderHistoryScreenState extends State<OrderHistoryScreen> with Polling {
           ),
         ),
         const Divider(height: 1),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final fieldWidth = constraints.maxWidth <= 600
+                  ? (constraints.maxWidth - 8) / 2
+                  : 190.0;
+              return Wrap(
+                spacing: 8,
+                runSpacing: 4,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  SizedBox(
+                    width: fieldWidth,
+                    child: TextField(
+                      key: const Key('history-filter-table'),
+                      controller: _tableFilter,
+                      onChanged: _filterChanged,
+                      decoration: const InputDecoration(labelText: 'Table', isDense: true),
+                    ),
+                  ),
+                  SizedBox(
+                    width: fieldWidth,
+                    child: TextField(
+                      key: const Key('history-filter-time'),
+                      controller: _timeFilter,
+                      onChanged: _filterChanged,
+                      decoration: const InputDecoration(labelText: 'Time', isDense: true),
+                    ),
+                  ),
+                  SizedBox(
+                    width: fieldWidth,
+                    child: TextField(
+                      key: const Key('history-filter-amount'),
+                      controller: _amountFilter,
+                      onChanged: _filterChanged,
+                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                      decoration: const InputDecoration(labelText: 'Amount (CHF)', isDense: true),
+                    ),
+                  ),
+                  if (_hasFilters)
+                    IconButton(
+                      key: const Key('history-clear-filters'),
+                      tooltip: 'Clear filters',
+                      onPressed: _clearFilters,
+                      icon: const Icon(Icons.clear),
+                    ),
+                ],
+              );
+            },
+          ),
+        ),
         Expanded(
           child: _error != null
               ? Center(
@@ -175,19 +270,28 @@ class _OrderHistoryScreenState extends State<OrderHistoryScreen> with Polling {
               ? const Center(child: CircularProgressIndicator())
               : orders.isEmpty
               ? const Center(child: Text('No orders sent on this day.'))
+              : filteredOrders!.isEmpty
+              ? const Center(child: Text('No orders match the filters.'))
               : ListView.separated(
-                  itemCount: orders.length,
+                  itemCount: filteredOrders.length,
                   separatorBuilder: (_, _) => const Divider(height: 1),
                   itemBuilder: (context, i) => _OrderTile(
-                    order: orders[i],
+                    order: filteredOrders[i],
                     invoices: widget.invoiceApi != null,
-                    onTap: () => _show(orders[i].id),
+                    onTap: () => _show(filteredOrders[i].id),
                   ),
                 ),
         ),
       ],
     );
   }
+}
+
+int? _moneyInRappen(String value) {
+  final match = RegExp(r'^(\d+)(?:[.,](\d{0,2}))?$').firstMatch(value.trim());
+  if (match == null) return null;
+  final rappen = (match.group(2) ?? '').padRight(2, '0');
+  return int.parse(match.group(1)!) * 100 + int.parse(rappen);
 }
 
 class _OrderTile extends StatelessWidget {

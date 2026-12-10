@@ -1265,6 +1265,68 @@ void main() {
   });
 
   group('history', () {
+    testWidgets('filters orders by table, local time, and exact amount', (tester) async {
+      final (app, menu) = await start(tester);
+      final sentAt = '2026-10-29T18:30:00Z';
+      final time = DateTime.parse(sentAt).toLocal();
+      final timeQuery =
+          '${time.hour.toString().padLeft(2, '0')}:${time.minute.toString().padLeft(2, '0')}';
+      app.backend
+        ..addSentOrder('AB12', app.backend.staff.first, [(menu.cola, 2)], sentAt: sentAt)
+        ..addSentOrder('5', app.backend.staff.first, [(menu.beer, 1)], sentAt: '2026-10-29T19:30:00Z')
+        ..addSentOrder(null, app.backend.staff.first, [(menu.cola, 1)], sentAt: sentAt);
+      await openHistory(tester);
+
+      await tester.enterText(find.byKey(const Key('history-filter-table')), 'ab');
+      await tester.pumpAndSettle();
+      expect(find.text('Table AB12'), findsOneWidget);
+      expect(find.text('Table 5'), findsNothing);
+      expect(find.textContaining('Order '), findsNothing);
+
+      await tester.enterText(find.byKey(const Key('history-filter-time')), timeQuery);
+      await tester.enterText(find.byKey(const Key('history-filter-amount')), '9,00');
+      await tester.pumpAndSettle();
+      expect(find.text('Table AB12'), findsOneWidget);
+      expect(find.text('Table 5'), findsNothing);
+
+      await tester.enterText(find.byKey(const Key('history-filter-table')), 'missing');
+      await tester.pumpAndSettle();
+      expect(find.text('No orders match the filters.'), findsOneWidget);
+      expect(find.text('No orders sent on this day.'), findsNothing);
+
+      await tester.tap(find.byKey(const Key('history-clear-filters')));
+      await tester.pumpAndSettle();
+      expect(find.text('Table AB12'), findsOneWidget);
+      expect(find.text('Table 5'), findsOneWidget);
+      expect(find.text('No orders match the filters.'), findsNothing);
+    });
+
+    testWidgets('keeps filters while polling new orders', (tester) async {
+      final (app, _) = await start(tester);
+      app.backend.addSentOrder('8', app.backend.staff.first, const []);
+      await openHistory(tester);
+      await tester.enterText(find.byKey(const Key('history-filter-table')), '7');
+      await tester.pumpAndSettle();
+      expect(find.text('No orders match the filters.'), findsOneWidget);
+
+      app.backend.addSentOrder('7', app.backend.staff.first, const []);
+      await tester.pump(Polling.pollInterval);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Table 7'), findsOneWidget);
+      expect(find.text('No orders match the filters.'), findsNothing);
+    });
+
+    testWidgets('filters fit on a narrow screen', (tester) async {
+      await start(tester, size: const Size(400, 800));
+      await openHistory(tester);
+
+      expect(find.byKey(const Key('history-filter-table')), findsOneWidget);
+      expect(find.byKey(const Key('history-filter-time')), findsOneWidget);
+      expect(find.byKey(const Key('history-filter-amount')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('lists sent orders newest first with time, waiter, total, and state', (
       tester,
     ) async {
@@ -1307,15 +1369,25 @@ void main() {
         (menu.cola, 1),
       ], sentAt: '${date}T12:00:00Z');
       await openHistory(tester);
+      await tester.enterText(find.byKey(const Key('history-filter-table')), '9');
+      await tester.pumpAndSettle();
 
       await tester.tap(find.byKey(const Key('history-prev-day')));
       await tester.pumpAndSettle();
 
       expect(find.text('Table 9'), findsOneWidget);
+      expect(
+        tester.widget<TextField>(find.byKey(const Key('history-filter-table'))).controller!.text,
+        '9',
+      );
       expect(find.text('Today'), findsNothing);
       await tester.tap(find.byKey(const Key('history-next-day')));
       await tester.pumpAndSettle();
       expect(find.text('Today'), findsOneWidget);
+      expect(
+        tester.widget<TextField>(find.byKey(const Key('history-filter-table'))).controller!.text,
+        '9',
+      );
     });
 
     testWidgets('waiters see the order lines but cannot cancel or void', (tester) async {
