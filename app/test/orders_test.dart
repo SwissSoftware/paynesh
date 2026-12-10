@@ -1265,6 +1265,156 @@ void main() {
   });
 
   group('history', () {
+    testWidgets('selects a table, combines it with amount, and allows partial text search', (
+      tester,
+    ) async {
+      final rows = _Rows();
+      final (app, menu) = await start(
+        tester,
+        setup: (backend) {
+          rows.addTo(backend);
+          backend.addTable('12');
+        },
+      );
+      app.backend
+        ..addSentOrder('1', app.backend.staff.first, [(menu.cola, 2)])
+        ..addSentOrder('12', app.backend.staff.first, [(menu.beer, 1)]);
+      await openHistory(tester);
+
+      await tester.tap(find.byKey(const Key('history-select-table')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(Key('table-group-${rows.row1}')), findsOneWidget);
+      expect(tableChip('T5'), findsNothing, reason: 'inactive tables are not selectable');
+
+      await tester.tap(find.byKey(Key('table-group-${rows.row1}')));
+      await tester.pumpAndSettle();
+      expect(tableChip('1'), findsOneWidget);
+      expect(tableChip('12'), findsNothing, reason: 'group tabs restrict the visible tables');
+      await tester.tap(find.byKey(const Key('table-group-favorite')));
+      await tester.pumpAndSettle();
+      expect(await storedFavorite(app, 'anna'), rows.row1);
+
+      await tester.tap(tableChip('1'));
+      await tester.pumpAndSettle();
+      expect(find.text('Table 1'), findsOneWidget);
+      expect(find.text('Table 12'), findsNothing);
+      await tester.enterText(find.byKey(const Key('history-filter-amount')), '9.00');
+      await tester.pumpAndSettle();
+      expect(find.text('Table 1'), findsOneWidget);
+      expect(find.text('Table 12'), findsNothing);
+
+      await tester.tap(find.byKey(const Key('history-clear-filters')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('history-select-table')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('table-group-all')));
+      await tester.pumpAndSettle();
+      await tester.tap(tableChip('12'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const Key('history-filter-table')), '1');
+      await tester.pumpAndSettle();
+      expect(find.text('Table 1'), findsOneWidget);
+      expect(find.text('Table 12'), findsOneWidget);
+    });
+
+    testWidgets('filters orders by table, local time, and exact amount', (tester) async {
+      final (app, menu) = await start(tester);
+      final sentAt = '2026-10-29T18:30:00Z';
+      final time = DateTime.parse(sentAt).toLocal();
+      final timeQuery =
+          '${time.hour.toString().padLeft(2, '0')}:${time.minute.toString().padLeft(2, '0')}';
+      app.backend
+        ..addSentOrder('AB12', app.backend.staff.first, [(menu.cola, 2)], sentAt: sentAt)
+        ..addSentOrder('5', app.backend.staff.first, [
+          (menu.beer, 1),
+        ], sentAt: '2026-10-29T19:30:00Z')
+        ..addSentOrder(null, app.backend.staff.first, [(menu.cola, 1)], sentAt: sentAt);
+      await openHistory(tester);
+
+      await tester.enterText(find.byKey(const Key('history-filter-table')), 'ab');
+      await tester.pumpAndSettle();
+      expect(find.text('Table AB12'), findsOneWidget);
+      expect(find.text('Table 5'), findsNothing);
+      expect(find.textContaining('Order '), findsNothing);
+
+      await tester.enterText(find.byKey(const Key('history-filter-time')), timeQuery);
+      await tester.enterText(find.byKey(const Key('history-filter-amount')), '9,00');
+      await tester.pumpAndSettle();
+      expect(find.text('Table AB12'), findsOneWidget);
+      expect(find.text('Table 5'), findsNothing);
+
+      await tester.enterText(find.byKey(const Key('history-filter-table')), 'missing');
+      await tester.pumpAndSettle();
+      expect(find.text('No orders match the filters.'), findsOneWidget);
+      expect(find.text('No orders sent on this day.'), findsNothing);
+
+      await tester.tap(find.byKey(const Key('history-clear-filters')));
+      await tester.pumpAndSettle();
+      expect(find.text('Table AB12'), findsOneWidget);
+      expect(find.text('Table 5'), findsOneWidget);
+      expect(find.text('No orders match the filters.'), findsNothing);
+    });
+
+    testWidgets('keeps filters while polling new orders', (tester) async {
+      final (app, _) = await start(tester);
+      app.backend.addSentOrder('8', app.backend.staff.first, const []);
+      await openHistory(tester);
+      await tester.enterText(find.byKey(const Key('history-filter-table')), '7');
+      await tester.pumpAndSettle();
+      expect(find.text('No orders match the filters.'), findsOneWidget);
+
+      app.backend.addSentOrder('7', app.backend.staff.first, const []);
+      await tester.pump(Polling.pollInterval);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Table 7'), findsOneWidget);
+      expect(find.text('No orders match the filters.'), findsNothing);
+    });
+
+    testWidgets('filters fit on a narrow screen', (tester) async {
+      await start(tester, size: const Size(400, 800), setup: (backend) => backend.addTable('1'));
+      await openHistory(tester);
+
+      expect(find.byKey(const Key('history-filter-table')), findsOneWidget);
+      expect(find.byKey(const Key('history-filter-time')), findsOneWidget);
+      expect(find.byKey(const Key('history-filter-amount')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('history-select-table')));
+      await tester.pumpAndSettle();
+      expect(tableChip('1'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('retries table loading when the picker is offline', (tester) async {
+      final (app, _) = await start(tester, setup: (backend) => backend.addTable('1'));
+      await openHistory(tester);
+
+      app.backend.offline = true;
+      await tester.tap(find.byKey(const Key('history-select-table')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('history-table-picker-error')), findsOneWidget);
+      expect(find.byKey(const Key('history-table-picker-retry')), findsOneWidget);
+
+      app.backend.offline = false;
+      await tester.tap(find.byKey(const Key('history-table-picker-retry')));
+      await tester.pumpAndSettle();
+      expect(tableChip('1'), findsOneWidget);
+    });
+
+    testWidgets('does not offer table selection when tables are disabled', (tester) async {
+      await start(
+        tester,
+        setup: (backend) {
+          backend.salon.settings = {
+            ...backend.salon.settings,
+            'features': {...backend.salon.settings['features'] as Map, 'tables': false},
+          };
+        },
+      );
+      await openHistory(tester);
+
+      expect(find.byKey(const Key('history-select-table')), findsNothing);
+    });
+
     testWidgets('lists sent orders newest first with time, waiter, total, and state', (
       tester,
     ) async {
@@ -1297,7 +1447,14 @@ void main() {
     });
 
     testWidgets('another day can be selected', (tester) async {
-      final (app, menu) = await start(tester);
+      final (app, menu) = await start(
+        tester,
+        setup: (backend) {
+          backend
+            ..addTable('9')
+            ..addTable('19');
+        },
+      );
       final now = DateTime.now();
       final yesterday = DateTime(now.year, now.month, now.day - 1);
       final date =
@@ -1306,16 +1463,32 @@ void main() {
       app.backend.addSentOrder('9', app.backend.staff.first, [
         (menu.cola, 1),
       ], sentAt: '${date}T12:00:00Z');
+      app.backend.addSentOrder('19', app.backend.staff.first, [
+        (menu.beer, 1),
+      ], sentAt: '${date}T11:00:00Z');
       await openHistory(tester);
+      await tester.tap(find.byKey(const Key('history-select-table')));
+      await tester.pumpAndSettle();
+      await tester.tap(tableChip('9'));
+      await tester.pumpAndSettle();
 
       await tester.tap(find.byKey(const Key('history-prev-day')));
       await tester.pumpAndSettle();
 
       expect(find.text('Table 9'), findsOneWidget);
+      expect(find.text('Table 19'), findsNothing);
+      expect(
+        tester.widget<TextField>(find.byKey(const Key('history-filter-table'))).controller!.text,
+        '9',
+      );
       expect(find.text('Today'), findsNothing);
       await tester.tap(find.byKey(const Key('history-next-day')));
       await tester.pumpAndSettle();
       expect(find.text('Today'), findsOneWidget);
+      expect(
+        tester.widget<TextField>(find.byKey(const Key('history-filter-table'))).controller!.text,
+        '9',
+      );
     });
 
     testWidgets('waiters see the order lines but cannot cancel or void', (tester) async {

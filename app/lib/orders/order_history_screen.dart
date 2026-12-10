@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../admin/tables_api.dart';
 import '../api/api_client.dart';
 import '../export/export_api.dart';
 import '../export/export_dialog.dart';
@@ -8,6 +9,8 @@ import 'order_api.dart';
 import 'order_detail_screen.dart';
 import 'order_models.dart';
 import 'polling.dart';
+import 'table_group_prefs.dart';
+import 'table_picker_widgets.dart';
 
 /// The orders sent on one day, newest first. Refreshes while visible, so
 /// orders sent on other devices appear within one poll.
@@ -16,11 +19,15 @@ class OrderHistoryScreen extends StatefulWidget {
     super.key,
     required this.orderApi,
     required this.isAdmin,
+    this.tablesApi,
+    this.groupPrefs,
     this.exportApi,
     this.invoiceApi,
   });
 
   final OrderApi orderApi;
+  final TablesApi? tablesApi;
+  final TableGroupPrefs? groupPrefs;
 
   /// Salon mode: issue and open invoices from the order detail.
   final InvoiceApi? invoiceApi;
@@ -41,6 +48,10 @@ class _OrderHistoryScreenState extends State<OrderHistoryScreen> with Polling {
   List<OrderSummary>? _orders;
   String? _error;
   bool _offline = false;
+  final _tableFilter = TextEditingController();
+  String? _selectedTableNumber;
+  final _timeFilter = TextEditingController();
+  final _amountFilter = TextEditingController();
 
   @override
   void initState() {
@@ -83,6 +94,71 @@ class _OrderHistoryScreenState extends State<OrderHistoryScreen> with Polling {
     poll();
   }
 
+  bool get _hasFilters =>
+      _tableFilter.text.isNotEmpty || _timeFilter.text.isNotEmpty || _amountFilter.text.isNotEmpty;
+
+  void _filterChanged(String _) => setState(() {});
+
+  List<OrderSummary> _filterOrders(List<OrderSummary> orders) {
+    final table = _tableFilter.text.trim().toLowerCase();
+    final time = _timeFilter.text.trim();
+    final amountText = _amountFilter.text.trim();
+    final amount = _moneyInRappen(amountText);
+    return orders.where((order) {
+      if (table.isNotEmpty) {
+        final selected = _selectedTableNumber;
+        if (selected != null) {
+          if (order.tableLabel?.toLowerCase() != selected.toLowerCase()) return false;
+        } else if (!(order.tableLabel?.toLowerCase().contains(table) ?? false)) {
+          return false;
+        }
+      }
+      if (time.isNotEmpty && !formatTime(order.sentAt).contains(time)) {
+        return false;
+      }
+      if (amountText.isNotEmpty && (amount == null || _moneyInRappen(order.total) != amount)) {
+        return false;
+      }
+      return true;
+    }).toList();
+  }
+
+  void _clearFilters() {
+    _tableFilter.clear();
+    _selectedTableNumber = null;
+    _timeFilter.clear();
+    _amountFilter.clear();
+    setState(() {});
+  }
+
+  Future<void> _openTablePicker() async {
+    final api = widget.tablesApi;
+    if (api == null) return;
+    final picked = await showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      useSafeArea: true,
+      constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.8),
+      builder: (_) => _HistoryTablePicker(
+        api: api,
+        groupPrefs: widget.groupPrefs,
+        selectedNumber: _selectedTableNumber,
+      ),
+    );
+    if (picked == null || !mounted) return;
+    _tableFilter.text = picked;
+    setState(() => _selectedTableNumber = picked);
+  }
+
+  @override
+  void dispose() {
+    _tableFilter.dispose();
+    _timeFilter.dispose();
+    _amountFilter.dispose();
+    super.dispose();
+  }
+
   Future<void> _pickDay() async {
     final picked = await showDatePicker(
       context: context,
@@ -120,6 +196,7 @@ class _OrderHistoryScreenState extends State<OrderHistoryScreen> with Polling {
   @override
   Widget build(BuildContext context) {
     final orders = _orders;
+    final filteredOrders = orders == null ? null : _filterOrders(orders);
     final day = _shownDay;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -160,6 +237,72 @@ class _OrderHistoryScreenState extends State<OrderHistoryScreen> with Polling {
           ),
         ),
         const Divider(height: 1),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final fieldWidth = constraints.maxWidth <= 600
+                  ? (constraints.maxWidth - 8) / 2
+                  : 190.0;
+              return Wrap(
+                spacing: 8,
+                runSpacing: 4,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  SizedBox(
+                    width: fieldWidth,
+                    child: TextField(
+                      key: const Key('history-filter-table'),
+                      controller: _tableFilter,
+                      onChanged: (value) {
+                        _selectedTableNumber = null;
+                        _filterChanged(value);
+                      },
+                      decoration: InputDecoration(
+                        labelText: 'Table',
+                        isDense: true,
+                        suffixIcon: widget.tablesApi == null
+                            ? null
+                            : IconButton(
+                                key: const Key('history-select-table'),
+                                tooltip: 'Select table',
+                                onPressed: _openTablePicker,
+                                icon: const Icon(Icons.arrow_drop_down),
+                              ),
+                      ),
+                    ),
+                  ),
+                  SizedBox(
+                    width: fieldWidth,
+                    child: TextField(
+                      key: const Key('history-filter-time'),
+                      controller: _timeFilter,
+                      onChanged: _filterChanged,
+                      decoration: const InputDecoration(labelText: 'Time', isDense: true),
+                    ),
+                  ),
+                  SizedBox(
+                    width: fieldWidth,
+                    child: TextField(
+                      key: const Key('history-filter-amount'),
+                      controller: _amountFilter,
+                      onChanged: _filterChanged,
+                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                      decoration: const InputDecoration(labelText: 'Amount (CHF)', isDense: true),
+                    ),
+                  ),
+                  if (_hasFilters)
+                    IconButton(
+                      key: const Key('history-clear-filters'),
+                      tooltip: 'Clear filters',
+                      onPressed: _clearFilters,
+                      icon: const Icon(Icons.clear),
+                    ),
+                ],
+              );
+            },
+          ),
+        ),
         Expanded(
           child: _error != null
               ? Center(
@@ -175,19 +318,197 @@ class _OrderHistoryScreenState extends State<OrderHistoryScreen> with Polling {
               ? const Center(child: CircularProgressIndicator())
               : orders.isEmpty
               ? const Center(child: Text('No orders sent on this day.'))
+              : filteredOrders!.isEmpty
+              ? const Center(child: Text('No orders match the filters.'))
               : ListView.separated(
-                  itemCount: orders.length,
+                  itemCount: filteredOrders.length,
                   separatorBuilder: (_, _) => const Divider(height: 1),
                   itemBuilder: (context, i) => _OrderTile(
-                    order: orders[i],
+                    order: filteredOrders[i],
                     invoices: widget.invoiceApi != null,
-                    onTap: () => _show(orders[i].id),
+                    onTap: () => _show(filteredOrders[i].id),
                   ),
                 ),
         ),
       ],
     );
   }
+}
+
+class _HistoryTablePicker extends StatefulWidget {
+  const _HistoryTablePicker({
+    required this.api,
+    required this.groupPrefs,
+    required this.selectedNumber,
+  });
+
+  final TablesApi api;
+  final TableGroupPrefs? groupPrefs;
+  final String? selectedNumber;
+
+  @override
+  State<_HistoryTablePicker> createState() => _HistoryTablePickerState();
+}
+
+class _HistoryTablePickerState extends State<_HistoryTablePicker> {
+  final _selected = TextEditingController();
+  List<TableData> _tables = const [];
+  List<TableGroupData> _groups = const [];
+  int? _favoriteGroupId;
+  int? _selectedGroupId;
+  String? _error;
+  bool _loading = true;
+
+  List<TableGroupData> get _shownGroups => [
+    for (final group in _groups)
+      if (_tables.any((table) => table.groupId == group.id)) group,
+  ];
+
+  @override
+  void initState() {
+    super.initState();
+    _selected.text = widget.selectedNumber ?? '';
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final tables = await widget.api.active();
+      final groups = await widget.api.groups();
+      int? favorite;
+      try {
+        favorite = await widget.groupPrefs?.loadFavorite();
+      } on Exception {
+        favorite = null;
+      }
+      if (!mounted) return;
+      final shownGroups = [
+        for (final group in groups)
+          if (tables.any((table) => table.groupId == group.id)) group,
+      ];
+      setState(() {
+        _tables = tables;
+        _groups = groups;
+        _favoriteGroupId = favorite;
+        _selectedGroupId = shownGroups.any((group) => group.id == favorite) ? favorite : null;
+        _loading = false;
+      });
+    } on ApiError catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _error = error.message;
+        _loading = false;
+      });
+    } on Exception catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _error = error.toString();
+        _loading = false;
+      });
+    }
+  }
+
+  void _setFavorite(int groupId) {
+    setState(() {
+      _favoriteGroupId = groupId;
+      _selectedGroupId = groupId;
+    });
+    widget.groupPrefs?.saveFavorite(groupId);
+  }
+
+  @override
+  void dispose() {
+    _selected.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_loading) {
+      return const Padding(
+        key: Key('history-table-picker-loading'),
+        padding: EdgeInsets.all(32),
+        child: Center(child: CircularProgressIndicator()),
+      );
+    }
+    if (_error != null) {
+      return Padding(
+        key: const Key('history-table-picker-error'),
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(_error!),
+            TextButton(
+              key: const Key('history-table-picker-retry'),
+              onPressed: _load,
+              child: const Text('Retry'),
+            ),
+          ],
+        ),
+      );
+    }
+
+    final groups = _shownGroups;
+    final selectedGroup = groups.any((group) => group.id == _selectedGroupId)
+        ? _selectedGroupId
+        : null;
+    final tables = selectedGroup == null
+        ? _tables
+        : [
+            for (final table in _tables)
+              if (table.groupId == selectedGroup) table,
+          ];
+    return SafeArea(
+      top: false,
+      left: false,
+      right: false,
+      child: Padding(
+        key: const Key('history-table-picker'),
+        padding: EdgeInsets.fromLTRB(16, 0, 16, 16 + MediaQuery.viewInsetsOf(context).bottom),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (groups.isNotEmpty) ...[
+              TableGroupTabs(
+                groups: groups,
+                selectedId: selectedGroup,
+                favoriteId: _favoriteGroupId,
+                onSelect: (groupId) => setState(() => _selectedGroupId = groupId),
+                onFavorite: _setFavorite,
+              ),
+              const SizedBox(height: 12),
+            ],
+            if (tables.isEmpty)
+              const Padding(padding: EdgeInsets.all(16), child: Text('No active tables.'))
+            else
+              Flexible(
+                child: SingleChildScrollView(
+                  child: TablePickerChips(
+                    tables: tables,
+                    selected: _selected,
+                    openTables: const {},
+                    onPick: (table) => Navigator.of(context).pop(table.number),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+int? _moneyInRappen(String value) {
+  final match = RegExp(r'^(\d+)(?:[.,](\d{0,2}))?$').firstMatch(value.trim());
+  if (match == null) return null;
+  final rappen = (match.group(2) ?? '').padRight(2, '0');
+  return int.parse(match.group(1)!) * 100 + int.parse(rappen);
 }
 
 class _OrderTile extends StatelessWidget {

@@ -127,6 +127,8 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         () => OrderHistoryScreen(
           orderApi: _orderApi,
           isAdmin: me.isAdmin,
+          tablesApi: settings.has(Feature.tables) ? _tablesApi : null,
+          groupPrefs: settings.has(Feature.tables) ? TableGroupPrefs(me.id) : null,
           exportApi: me.isAdmin ? ExportApi(widget.session.api) : null,
           invoiceApi: invoices ? _invoiceApi : null,
         ),

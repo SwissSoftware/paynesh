@@ -27,7 +27,9 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+    mem_limit: 1g
     environment:
+      JAVA_TOOL_OPTIONS: "-Xmx512m -XX:+ExitOnOutOfMemoryError -Dfile.encoding=UTF-8"
       POS_DB_URL: jdbc:postgresql://postgres:5432/pos
       POS_DB_USER: pos
       POS_DB_PASSWORD: ${POS_DB_PASSWORD}
