@@ -1,5 +1,11 @@
 # HTTPS entry point (design D11). POS_TLS is "internal" (certificate from Caddy's
 # own local CA) or "<cert file> <key file>" for a certificate you provide in ./certs.
+{
+	# Clients connecting to an IP address send no SNI, and inside Docker the local address is the
+	# container's, not POS_HOSTNAME. Without this, POS_HOSTNAME=<LAN IP> fails the TLS handshake.
+	default_sni {$POS_HOSTNAME}
+}
+
 {$POS_HOSTNAME} {
 	tls {$POS_TLS:internal}
 	encode zstd gzip
