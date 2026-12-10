@@ -220,6 +220,46 @@ void main() {
     expect(app.loginScreen, findsNothing);
   });
 
+  testWidgets('restores a legacy USB pairing only for the remembered business before login', (tester) async {
+    SharedPreferences.setMockInitialValues({'business_code': 'baeren', 'business_name': 'Bären'});
+    final requests = <({String host, String token})>[];
+    final bridgeClient = MockClient((request) async {
+      requests.add((host: request.url.host, token: request.headers['Authorization']!));
+      return http.Response('{"waiting":0}', 200);
+    });
+    final store = InMemoryBridgeStore();
+    await store.save(PairedPrinter(
+      printerId: 5,
+      name: 'Counter',
+      token: 'legacy-token',
+      usb: (vendorId: 1, productId: 2, serial: null),
+    ));
+    final cloud = _Cloud();
+    final api = ApiClient(baseUrl: 'http://unused', tokenStore: InMemoryTokenStore(), httpClient: cloud.apiClient);
+    final business = BusinessController.byCode(
+      api,
+      baseUrlFor: (code) => 'https://$code.test/api',
+      probeUrl: Uri.parse('https://probe.test/health'),
+      httpClient: cloud.lookupClient,
+    );
+    await tester.pumpWidget(PosApp(
+      session: SessionController(api),
+      business: business,
+      stationDevices: FakeStationDevices().devices,
+      bridge: BridgeSetup(store: store, port: FakeUsbPort(), httpClient: bridgeClient),
+    ));
+    await tester.pumpAndSettle();
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 1));
+    }
+
+    expect(find.byKey(const Key('login-username')), findsOneWidget);
+    expect(find.byType(BridgeScreen), findsNothing);
+    expect(requests, [(host: 'baeren.test', token: 'Bridge legacy-token')]);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump();
+  });
+
   testWidgets(
     'a confirmed code shows the login screen with the business name and is remembered',
     (tester) async {

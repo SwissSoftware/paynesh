@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:paynesh_pos/admin/printers_api.dart';
@@ -22,6 +23,9 @@ class FakeUsbPort implements UsbPrinterPort {
   int? n4 = 0x12;
   int? n4After;
   int? failWrite;
+  Completer<void>? blockDataWrite;
+  Completer<void>? dataWriteStarted;
+  int closed = 0;
 
   /// Print data received (without status requests).
   final printed = BytesBuilder();
@@ -70,6 +74,8 @@ class _FakeConnection implements UsbPrinterConnection {
       return;
     }
     port.dataWrites++;
+    port.dataWriteStarted?.complete();
+    await port.blockDataWrite?.future;
     if (port.failWrite == port.dataWrites) {
       port.connected = false;
       throw StateError('transfer failed');
@@ -85,5 +91,5 @@ class _FakeConnection implements UsbPrinterConnection {
   }
 
   @override
-  Future<void> close() async {}
+  Future<void> close() async => port.closed++;
 }

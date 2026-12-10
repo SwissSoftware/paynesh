@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import 'api/api_client.dart';
@@ -6,6 +8,7 @@ import 'auth/business_code_screen.dart';
 import 'auth/login_screen.dart';
 import 'auth/session.dart';
 import 'auth/token_store.dart';
+import 'bridge/bridge_controller.dart';
 import 'bridge/bridge_screen.dart';
 import 'config.dart';
 import 'home/home_shell.dart';
@@ -23,8 +26,6 @@ void main() {
     hasFixedAddress: hasFixedApiBaseUrl,
   );
   final session = SessionController(api);
-  // The business decides the backend address, so it is known before the session is restored.
-  business.restore().then((_) => session.restore());
   runApp(
     PosApp(
       session: session,
@@ -35,7 +36,7 @@ void main() {
   );
 }
 
-class PosApp extends StatelessWidget {
+class PosApp extends StatefulWidget {
   const PosApp({
     super.key,
     required this.session,
@@ -58,6 +59,56 @@ class PosApp extends StatelessWidget {
   final StationDevices stationDevices;
 
   @override
+  State<PosApp> createState() => _PosAppState();
+}
+
+class _PosAppState extends State<PosApp> {
+  bool _businessRestored = false;
+  late final BridgeController _bridgeController = BridgeController(
+    store: widget.bridge.store,
+    port: widget.bridge.port,
+    httpClient: widget.bridge.httpClient,
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    widget.business?.addListener(_businessChanged);
+    unawaited(_restore());
+  }
+
+  Future<void> _restore() async {
+    await widget.business?.restore();
+    if (!mounted) return;
+    _businessRestored = true;
+    await _updateBridgeContext(initial: true);
+    if (!mounted) return;
+    await widget.session.restore();
+  }
+
+  void _businessChanged() {
+    if (_businessRestored) unawaited(_updateBridgeContext());
+  }
+
+  Future<void> _updateBridgeContext({bool initial = false}) {
+    final business = widget.business;
+    return _bridgeController.setContext(
+      baseUrl: widget.session.api.baseUrl,
+      businessCode: business?.chooses == true ? business!.code : null,
+      enabled: business?.needsCode != true,
+      migrateLegacy: initial && business?.chooses == true && business?.code != null,
+      quarantineLegacy: initial && business?.needsCode == true,
+    );
+  }
+
+  @override
+  void dispose() {
+    widget.business?.removeListener(_businessChanged);
+    _bridgeController.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'paynesh POS',
@@ -65,18 +116,22 @@ class PosApp extends StatelessWidget {
       // The Print bridge screen (design D10); also opened by its address, e.g.
       // a kiosk window on https://pos.example.ch/#/bridge.
       routes: {
-        BridgeScreen.route: (_) =>
-            BridgeScreen(setup: bridge, baseUrl: () => session.api.baseUrl, keepAwake: stationDevices.keepAwake),
+        BridgeScreen.route: (_) => BridgeScreen(controller: _bridgeController, keepAwake: widget.stationDevices.keepAwake),
       },
       home: ListenableBuilder(
-        listenable: Listenable.merge([session, business]),
-        builder: (context, _) => switch (session.status) {
-          _ when business?.needsCode ?? false =>
-            BusinessCodeScreen(business: business!, session: session),
+        listenable: Listenable.merge([widget.session, widget.business]),
+        builder: (context, _) => switch (widget.session.status) {
           SessionStatus.restoring =>
             const Scaffold(body: Center(child: CircularProgressIndicator())),
-          SessionStatus.loggedOut => LoginScreen(session: session, business: business, bridgeStore: bridge.store),
-          SessionStatus.loggedIn => HomeShell(session: session, stationDevices: stationDevices, bridge: bridge),
+          _ when widget.business?.needsCode ?? false =>
+            BusinessCodeScreen(business: widget.business!, session: widget.session),
+          SessionStatus.loggedOut =>
+            LoginScreen(session: widget.session, business: widget.business, bridgeStore: widget.bridge.store),
+          SessionStatus.loggedIn => HomeShell(
+              session: widget.session,
+              stationDevices: widget.stationDevices,
+              bridge: widget.bridge,
+            ),
         },
       ),
     );

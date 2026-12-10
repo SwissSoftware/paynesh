@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -135,6 +136,31 @@ void main() {
       expect(resultBody(), {'attempt': 1, 'outcome': 'PRINTED'});
       expect(requests.first.body, {'status': 'ready'});
       expect(l.state.lastResult, startsWith('Ticket printed at'));
+    });
+
+    test('stop waits for an active USB transfer before closing the connection', () async {
+      jobs.add(job([1, 2, 3]));
+      final writeStarted = Completer<void>();
+      final allowWrite = Completer<void>();
+      port
+        ..dataWriteStarted = writeStarted
+        ..blockDataWrite = allowWrite;
+      final l = loop();
+
+      final round = l.runOnce();
+      await writeStarted.future;
+      var stopped = false;
+      final stopping = l.stop().then((_) => stopped = true);
+      await Future<void>.delayed(Duration.zero);
+
+      expect(stopped, isFalse);
+      expect(port.closed, 0);
+      allowWrite.complete();
+      await round;
+      await stopping;
+
+      expect(port.printed.toBytes(), [1, 2, 3]);
+      expect(port.closed, 1);
     });
 
     test('paper end before sending sends nothing', () async {

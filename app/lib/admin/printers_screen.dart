@@ -188,6 +188,14 @@ class _PrintersScreenState extends State<PrintersScreen> {
           ),
           trailing: TextButton(key: Key('usb-add-$i'), onPressed: () => _addUsb(d), child: const Text('Add')),
         ),
+      if (_paired.isNotEmpty)
+        const Padding(
+          padding: EdgeInsets.only(left: 56, right: 16, bottom: 8),
+          child: Text(
+            'Paired USB printers print automatically while this app is running. '
+            'Keep the app in the foreground; hidden browser tabs may delay printing.',
+          ),
+        ),
       if (_paired.isNotEmpty && widget.onOpenBridge != null)
         Padding(
           padding: const EdgeInsets.only(left: 56),

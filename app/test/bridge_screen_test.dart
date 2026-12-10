@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:paynesh_pos/bridge/bridge_controller.dart';
 import 'package:paynesh_pos/bridge/bridge_screen.dart';
 import 'package:paynesh_pos/bridge/bridge_store.dart';
 
@@ -19,10 +20,12 @@ void main() {
   late InMemoryBridgeStore store;
   late FakeUsbPort port;
   late FakeStationDevices devices;
+  late BridgeController controller;
 
   /// The server: [poll] answers each poll; results are recorded.
   late http.Response Function() poll;
   late List<({String path, String auth, Map<String, dynamic> body})> requests;
+  late http.Client client;
 
   setUp(() {
     store = InMemoryBridgeStore();
@@ -30,12 +33,22 @@ void main() {
     devices = FakeStationDevices();
     requests = [];
     poll = () => http.Response(jsonEncode({'waiting': 0}), 200);
+    client = MockClient((r) async {
+      requests.add((path: r.url.path, auth: r.headers['Authorization']!, body: jsonDecode(r.body) as Map<String, dynamic>));
+      return r.url.path == '/bridge/poll' ? poll() : http.Response('', 204);
+    });
+    controller = BridgeController(
+      store: store,
+      port: port,
+      httpClient: client,
+      pollInterval: const Duration(seconds: 2),
+    );
   });
 
-  final client = MockClient((r) async {
-    requests.add((path: r.url.path, auth: r.headers['Authorization']!, body: jsonDecode(r.body) as Map<String, dynamic>));
-    return r.url.path == '/bridge/poll' ? poll() : http.Response('', 204);
+  tearDown(() {
+    controller.dispose();
   });
+
 
   /// Lets a loop round finish (USB and HTTP answer at once in tests).
   Future<void> settle(WidgetTester tester) async {
@@ -45,13 +58,13 @@ void main() {
   }
 
   Future<void> show(WidgetTester tester) async {
+    controller.setContext(baseUrl: 'http://pos', businessCode: null, enabled: true);
+    await settle(tester);
     await tester.pumpWidget(
       MaterialApp(
         home: BridgeScreen(
-          setup: BridgeSetup(store: store, port: port, httpClient: client),
-          baseUrl: () => 'http://pos',
+          controller: controller,
           keepAwake: devices,
-          pollInterval: const Duration(seconds: 2),
         ),
       ),
     );
@@ -61,6 +74,12 @@ void main() {
   Future<void> close(WidgetTester tester) async {
     await tester.pumpWidget(const SizedBox());
     await tester.pump();
+  }
+
+  Future<void> stopController(WidgetTester tester) async {
+    final stopping = controller.setContext(baseUrl: 'http://pos', businessCode: null, enabled: false);
+    await settle(tester);
+    await stopping;
   }
 
   testWidgets('without a paired printer it says so and keeps the display awake while open', (tester) async {
@@ -103,6 +122,24 @@ void main() {
     expect(tester.widget<Text>(find.byKey(const Key('bridge-waiting-5'))).data, 'Waiting: 0');
     expect(requests.where((r) => r.path == '/bridge/poll'), hasLength(2));
     await close(tester);
+    await stopController(tester);
+  });
+
+  testWidgets('continues printing after leaving the bridge screen', (tester) async {
+    await store.save(counter);
+    await show(tester);
+    await close(tester);
+    poll = () => http.Response(jsonEncode({
+      'waiting': 1,
+      'job': {'id': 42, 'attempt': 1, 'data': base64Encode([65, 66])},
+    }), 200);
+
+    await tester.pump(const Duration(seconds: 2));
+    await settle(tester);
+
+    expect(port.printed.toBytes(), [65, 66]);
+    expect(requests.any((r) => r.path == '/bridge/jobs/42/result' && r.body['outcome'] == 'PRINTED'), isTrue);
+    await stopController(tester);
   });
 
   testWidgets('a printer that is not plugged in is reported offline', (tester) async {
@@ -116,6 +153,7 @@ void main() {
     );
     expect(requests.first.body, {'status': 'offline', 'statusDetail': 'USB printer not connected'});
     await close(tester);
+    await stopController(tester);
   });
 
   testWidgets('keeps trying while the server is unreachable', (tester) async {
@@ -129,6 +167,7 @@ void main() {
     await settle(tester);
     expect(find.byKey(const Key('bridge-server-5')), findsNothing);
     await close(tester);
+    await stopController(tester);
   });
 
   testWidgets('a deleted printer stops and can be removed from this device', (tester) async {
@@ -147,6 +186,7 @@ void main() {
     expect(find.byKey(const Key('bridge-empty')), findsOneWidget);
     expect(find.byKey(const Key('bridge-printer-5')), findsNothing);
     await close(tester);
+    await stopController(tester);
   });
 
   testWidgets('warns after the screen was hidden', (tester) async {
@@ -164,13 +204,51 @@ void main() {
 
     expect(find.byKey(const Key('bridge-hidden-warning')), findsOneWidget);
     await close(tester);
+    await stopController(tester);
   });
 
   group('entry', () {
+    testWidgets('prints from app startup before login without opening the bridge screen', (tester) async {
+      final requests = <String>[];
+      final app = AppHarness(tester, bridgeClient: MockClient((request) async {
+        requests.add(request.url.path);
+        if (request.url.path == '/bridge/poll') {
+          return http.Response(jsonEncode({
+            'waiting': 1,
+            'job': {'id': 42, 'attempt': 1, 'data': base64Encode([65, 66])},
+          }), 200);
+        }
+        return http.Response('', 204);
+      }));
+      await app.bridgeStore.save(counter);
+      await app.start();
+      await settle(tester);
+
+      expect(find.byKey(const Key('login-username')), findsOneWidget);
+      expect(find.byType(BridgeScreen), findsNothing);
+      expect(app.usbPort.printed.toBytes(), [65, 66]);
+      expect(requests, contains('/bridge/jobs/42/result'));
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump();
+    });
+    testWidgets('login updates when pairings change without reopening the app', (tester) async {
+      final app = AppHarness(tester);
+      await app.start();
+      expect(find.byKey(const Key('login-bridge')), findsNothing);
+
+      await app.bridgeStore.save(counter);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('login-bridge')), findsOneWidget);
+
+      await app.bridgeStore.remove(counter.printerId);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('login-bridge')), findsNothing);
+    });
     testWidgets('a paired device opens the print bridge from the login screen without a PIN', (tester) async {
       final app = AppHarness(tester);
       await app.bridgeStore.save(counter);
       await app.start();
+      expect(app.usbPort.opened, 1);
 
       await tester.tap(find.byKey(const Key('login-bridge')));
       await tester.pumpAndSettle();
@@ -182,6 +260,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('login-username')), findsOneWidget);
       expect(app.station.awake, isFalse);
+      expect(app.usbPort.opened, 1);
     });
 
     testWidgets('other devices show no print bridge on the login screen', (tester) async {

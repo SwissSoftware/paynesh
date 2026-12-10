@@ -7,7 +7,7 @@ drink lines. Each printer has one of three **connections** (change `add-escpos-p
 |---|---|---|
 | **Epson ePOS-Print** | Epson TM-m30III and other Epson printers with ePOS-Print | The server sends them over HTTP in the restaurant LAN (design D2, D3); see *Printer setup* below |
 | **ESC/POS in the network** | Network receipt printers that accept raw data on port 9100, e.g. Custom TD80 with LAN | The server sends ESC/POS over TCP; see [ESC/POS network printers](#escpos-network-printers) |
-| **USB on a device** | ESC/POS printers plugged into a PC, Mac, or Android tablet by USB | The device's **Print bridge** screen fetches the tickets from the server; see [USB printers](#usb-printers-and-the-print-bridge) |
+| **USB on a device** | ESC/POS printers plugged into a PC, Mac, or Android tablet by USB | The app on the paired device fetches the tickets from the server; see [USB printers](#usb-printers-and-the-print-bridge) |
 
 For the first two, the server running the backend must reach the printers' IP addresses. Printers set up before
 connections existed are Epson ePOS-Print printers.
@@ -110,8 +110,8 @@ page lacks (e.g. emoji, arrows) print as `?`.
 
 A USB printer is plugged into a device that runs the paynesh app: a PC or Mac with **Chrome or Edge** (WebUSB), or
 the **Android app** on a tablet with USB host (OTG adapter). Safari, Firefox, and iPhone/iPad cannot use USB printers;
-there the Printers screen says so. While the device shows the **Print bridge** screen, it asks the server every 2
-seconds for the printer's next ticket and prints it, so orders from every phone print there.
+there the Printers screen says so. While the app runs on the paired device, it asks the server every 2 seconds for
+the printer's next ticket and prints it, so orders from every phone print there, including before staff log in.
 
 **Pair the printer** (as admin, on the device the printer is plugged into):
 
@@ -121,13 +121,15 @@ seconds for the printer's next ticket and prints it, so orders from every phone 
 2. Press **Add** next to the printer. The form opens with connection **USB on a device**; enter the name, choose
    what it prints and the paper width, and save. The printer is now **paired with this device**: only this device
    (this browser, or this app) prints its tickets.
-3. Press **Open print bridge**, or on the login screen **Print bridge** (no PIN needed on a paired device).
-4. Press **Test print** (from any device). The bridge prints the test ticket; the result shows within 30 seconds.
+3. Press **Test print** (from any device). The bridge prints the test ticket; the result shows within 30 seconds.
+4. Optionally press **Open print bridge**, or on the login screen **Print bridge** (no PIN needed on a paired device),
+   to check the printer's status.
 
-**Keep the Print bridge screen open and visible.** Tickets print only while it is open. Browsers slow down hidden
-tabs, so the screen warns after it was in the background: give it a browser window of its own (e.g. a kiosk or app
-window opened at `https://<address>/#/bridge`) and do not minimize it. The screen keeps the display awake. After a
-restart, open the paynesh address and **Print bridge** again.
+**The Print bridge screen does not need to stay open.** Keep the app running on the device connected to the printer.
+After a restart, open the paynesh app or browser page again; saved pairings start automatically. Printing cannot run
+while the app or browser is closed, and Android may suspend an app in the background. Browsers can delay hidden tabs,
+so keep the app in the foreground and its tab visible for reliable printing. The bridge status screen keeps the display
+awake while it is open.
 
 The screen shows each paired printer with its status, the number of waiting tickets, and the last result. When the
 server is unreachable it keeps trying. Tickets follow the same rules as for network printers (one at a time, oldest
@@ -135,13 +137,14 @@ first, waiting while offline, never printed twice by themselves):
 
 - Not sent (printer not connected, paper end, cover open): the ticket **waits** and prints once the printer is ready.
 - USB cable pulled or paper end while sending: **unclear**, check the pile.
-- The Print bridge screen closed after it took a ticket: after 60 seconds the ticket becomes **unclear** ("print
+- The app stopped after it took a ticket: after 60 seconds the ticket becomes **unclear** ("print
   bridge stopped while printing").
 - No bridge has asked for 15 seconds: the printer is **offline: print bridge not connected** for admins and stations.
 
 **Pair again** (in the printer's form, on the new device) moves the printer to another device, e.g. a new tablet;
 the old device stops printing it and its Print bridge screen says the printer was removed. Deleting the printer does
-the same. Pairing never needs to be repeated after a restart.
+the same. Pairing normally does not need to be repeated after a restart. If an older app has a saved pairing but no
+remembered business, the pairing cannot safely be assigned to a newly selected business; pair the printer again.
 
 **Computer notes:**
 
@@ -152,7 +155,8 @@ the same. Pairing never needs to be repeated after a restart.
 - **macOS:** if the printer was added under *System Settings → Printers & Scanners* (a CUPS queue), macOS may hold
   it. Remove it there, then plug the printer in again.
 - **Android:** USB printers need a tablet or phone with USB host (most tablets; an OTG adapter for USB-C/micro-USB).
-  Keep the app in the foreground on the Print bridge screen.
+  Keep the app in the foreground; the Print bridge screen is optional. Android may ask for USB permission again
+  when the printer is reconnected or the device restarts.
 
 ## Deactivating or deleting a printer
 

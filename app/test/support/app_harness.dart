@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
 import 'package:paynesh_pos/api/api_client.dart';
 import 'package:paynesh_pos/auth/session.dart';
 import 'package:paynesh_pos/auth/token_store.dart';
@@ -36,11 +37,12 @@ class FakeStationDevices implements AlertSound, KeepAwake {
 class AppHarness {
   /// Starts with empty device storage (favorite table groups); it survives
   /// [start] being called again, like an app restart.
-  AppHarness(this.tester) {
+  AppHarness(this.tester, {this.bridgeClient}) {
     SharedPreferences.setMockInitialValues({});
   }
 
   final WidgetTester tester;
+  final http.Client? bridgeClient;
   final backend = FakeBackend();
   final tokens = InMemoryTokenStore();
   final station = FakeStationDevices();
@@ -59,7 +61,7 @@ class AppHarness {
     await tester.pumpWidget(PosApp(
       session: session,
       stationDevices: station.devices,
-      bridge: BridgeSetup(store: bridgeStore, port: usbPort, httpClient: backend.client),
+      bridge: BridgeSetup(store: bridgeStore, port: usbPort, httpClient: bridgeClient ?? backend.client),
     ));
     await session.restore();
     await tester.pumpAndSettle();

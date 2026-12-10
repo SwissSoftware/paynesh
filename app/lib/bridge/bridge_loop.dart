@@ -92,6 +92,7 @@ class BridgeLoop extends ChangeNotifier {
   bool _running = false;
   bool _busy = false;
   int _failures = 0;
+  Future<void>? _activeRound;
 
   bool get running => _running;
 
@@ -105,6 +106,7 @@ class BridgeLoop extends ChangeNotifier {
     _running = false;
     _timer?.cancel();
     _timer = null;
+    await _activeRound;
     await _closeConnection();
   }
 
@@ -144,6 +146,8 @@ class BridgeLoop extends ChangeNotifier {
   Future<void> runOnce() async {
     if (_busy || _state.removed) return;
     _busy = true;
+    final finished = Completer<void>();
+    _activeRound = finished.future;
     try {
       final status = await _readStatus();
       final BridgePoll poll;
@@ -200,6 +204,8 @@ class BridgeLoop extends ChangeNotifier {
       }
     } finally {
       _busy = false;
+      _activeRound = null;
+      finished.complete();
     }
   }
 

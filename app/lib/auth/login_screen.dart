@@ -32,19 +32,35 @@ class _LoginScreenState extends State<LoginScreen> {
 
   /// Whether this device has a paired USB printer.
   bool _paired = false;
+  int _pairingCheck = 0;
 
   @override
   void initState() {
     super.initState();
+    widget.bridgeStore?.addListener(_checkPaired);
     _checkPaired();
   }
 
+  @override
+  void didUpdateWidget(covariant LoginScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.bridgeStore != widget.bridgeStore) {
+      oldWidget.bridgeStore?.removeListener(_checkPaired);
+      widget.bridgeStore?.addListener(_checkPaired);
+      _checkPaired();
+    }
+  }
+
   Future<void> _checkPaired() async {
+    final check = ++_pairingCheck;
     final store = widget.bridgeStore;
-    if (store == null) return;
+    if (store == null) {
+      if (mounted) setState(() => _paired = false);
+      return;
+    }
     try {
       final paired = (await store.list()).isNotEmpty;
-      if (mounted) setState(() => _paired = paired);
+      if (mounted && check == _pairingCheck) setState(() => _paired = paired);
     } catch (_) {
       // No storage: no bridge entry.
     }
@@ -86,6 +102,7 @@ class _LoginScreenState extends State<LoginScreen> {
 
   @override
   void dispose() {
+    widget.bridgeStore?.removeListener(_checkPaired);
     _username.dispose();
     _pin.dispose();
     super.dispose();
