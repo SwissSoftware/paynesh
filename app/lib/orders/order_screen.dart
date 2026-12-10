@@ -15,6 +15,7 @@ import 'order_api.dart';
 import 'order_models.dart';
 import 'polling.dart';
 import 'table_group_prefs.dart';
+import 'table_picker_widgets.dart';
 import 'text_dialog.dart';
 
 final _tableLabel = RegExp(r'^[A-Za-z0-9]{1,10}$');
@@ -926,7 +927,7 @@ class _TableSheet extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           if (groups.isNotEmpty) ...[
-            _GroupTabs(
+            TableGroupTabs(
               groups: groups,
               selectedId: selectedGroupId,
               favoriteId: favoriteGroupId,
@@ -958,7 +959,7 @@ class _TableSheet extends StatelessWidget {
             const SizedBox(height: 12),
             Flexible(
               child: SingleChildScrollView(
-                child: _TableChips(
+                child: TablePickerChips(
                   tables: tables,
                   selected: table,
                   openTables: openTables,
@@ -969,63 +970,6 @@ class _TableSheet extends StatelessWidget {
           ],
         ],
       ),
-    );
-  }
-}
-
-/// The configured tables as chips. Typing a table's number selects its chip
-/// as well. Tables with an open order show a badge with its item count
-/// (design D4).
-class _TableChips extends StatelessWidget {
-  const _TableChips({
-    required this.tables,
-    required this.selected,
-    required this.openTables,
-    required this.onPick,
-  });
-
-  final List<TableData> tables;
-  final TextEditingController selected;
-  final Map<String, int> openTables;
-  final void Function(TableData table)? onPick;
-
-  @override
-  Widget build(BuildContext context) {
-    final text = Theme.of(context).textTheme;
-    return ValueListenableBuilder(
-      valueListenable: selected,
-      builder: (context, value, _) {
-        final current = value.text.trim().toUpperCase();
-        return Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            for (final t in tables)
-              ChoiceChip(
-                key: Key('table-chip-${t.number}'),
-                selected: t.number == current,
-                showCheckmark: false,
-                onSelected: onPick == null ? null : (_) => onPick!(t),
-                label: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(t.number, style: text.titleMedium),
-                        if (openTables[t.number] case final count?) ...[
-                          const SizedBox(width: 6),
-                          Badge(key: Key('table-chip-open-${t.number}'), label: Text('$count')),
-                        ],
-                      ],
-                    ),
-                    if (t.name != null) Text(t.name!, style: text.labelSmall),
-                  ],
-                ),
-              ),
-          ],
-        );
-      },
     );
   }
 }
@@ -1055,71 +999,6 @@ class _SwitchTableDialog extends StatelessWidget {
           key: const Key('table-switch-take'),
           onPressed: () => Navigator.pop(context, true),
           child: Text('Take along to table $to'),
-        ),
-      ],
-    );
-  }
-}
-
-/// "All" plus a tab per group, and the star that marks the selected group as
-/// the waiter's favorite. A long press on a tab makes it the favorite as well.
-class _GroupTabs extends StatelessWidget {
-  const _GroupTabs({
-    required this.groups,
-    required this.selectedId,
-    required this.favoriteId,
-    required this.onSelect,
-    required this.onFavorite,
-  });
-
-  final List<TableGroupData> groups;
-
-  /// Null is "All".
-  final int? selectedId;
-  final int? favoriteId;
-  final void Function(int? groupId) onSelect;
-  final void Function(int groupId) onFavorite;
-
-  @override
-  Widget build(BuildContext context) {
-    final selected = selectedId;
-    final isFavorite = selected != null && selected == favoriteId;
-    return Row(
-      children: [
-        Expanded(
-          child: SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              spacing: 8,
-              children: [
-                ChoiceChip(
-                  key: const Key('table-group-all'),
-                  label: const Text('All'),
-                  selected: selected == null,
-                  showCheckmark: false,
-                  onSelected: (_) => onSelect(null),
-                ),
-                for (final g in groups)
-                  GestureDetector(
-                    onLongPress: () => onFavorite(g.id),
-                    child: ChoiceChip(
-                      key: Key('table-group-${g.id}'),
-                      label: Text(g.name),
-                      avatar: g.id == favoriteId ? const Icon(Icons.star, size: 18) : null,
-                      selected: selected == g.id,
-                      showCheckmark: false,
-                      onSelected: (_) => onSelect(g.id),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        ),
-        IconButton(
-          key: const Key('table-group-favorite'),
-          tooltip: isFavorite ? 'Favorite group' : 'Make this group my favorite',
-          icon: Icon(isFavorite ? Icons.star : Icons.star_border),
-          onPressed: selected == null || isFavorite ? null : () => onFavorite(selected),
         ),
       ],
     );
