@@ -34,7 +34,11 @@ abstract final class PrinterConnection {
 typedef UsbIdentity = ({int vendorId, int productId, String? serial});
 
 UsbIdentity? usbIdentityFromJson(Object? json) => json is Map<String, dynamic>
-    ? (vendorId: json['vendorId'] as int, productId: json['productId'] as int, serial: json['serial'] as String?)
+    ? (
+        vendorId: json['vendorId'] as int,
+        productId: json['productId'] as int,
+        serial: json['serial'] as String?,
+      )
     : null;
 
 Map<String, dynamic> usbIdentityToJson(UsbIdentity usb) => {
@@ -190,7 +194,8 @@ class FoundPrinter {
   final FoundState state;
 
   /// ePOS-Print or ESC/POS answers, so the printer can be added.
-  bool get ready => state == FoundState.ready || state == FoundState.escposReady;
+  bool get ready =>
+      state == FoundState.ready || state == FoundState.escposReady;
 
   /// Why an ePOS answer was not a plain success, e.g. another device ID.
   final String? hint;
@@ -228,8 +233,10 @@ List<String> searchNetworkChoices(ApiError error) {
 
 /// The printers, and the categories that no active printer with tickets on
 /// prints (information only: printing is opt-in per category).
-/// [directPrinting] is false on a hosted installation: it neither prints nor
-/// tests nor searches for printers itself (change cloud-hosting, design D5).
+/// [directPrinting] is false on a hosted installation: it does not print,
+/// test, or search for network printers itself. USB printers still use their
+/// paired device's bridge for tickets and test prints (change cloud-hosting,
+/// design D5).
 typedef PrinterList = ({
   List<PrinterData> printers,
   List<PrinterCategory> unprintedCategories,
@@ -356,22 +363,21 @@ class PrintersApi {
     UsbIdentity? usb,
   }) async =>
       await _api.post(
-            '/admin/printers',
-            _body(
-              name,
-              address,
-              deviceId,
-              printsTickets,
-              printsReceipts,
-              categoryIds,
-              active,
-              connection: connection,
-              port: port,
-              paperWidth: paperWidth,
-              usb: usb,
-            ),
-          )
-          as Map<String, dynamic>? ??
+        '/admin/printers',
+        _body(
+          name,
+          address,
+          deviceId,
+          printsTickets,
+          printsReceipts,
+          categoryIds,
+          active,
+          connection: connection,
+          port: port,
+          paperWidth: paperWidth,
+          usb: usb,
+        ),
+      ) as Map<String, dynamic>? ??
       const {};
 
   /// Saves the printer. Deactivating a printer with open tickets needs
@@ -412,7 +418,9 @@ class PrintersApi {
 
   /// Turns the server's 409 "open-tickets" answer into a result; other errors
   /// are thrown.
-  static Future<OpenTicketsRequired?> _askingForOpenTickets(Future<dynamic> Function() call) async {
+  static Future<OpenTicketsRequired?> _askingForOpenTickets(
+    Future<dynamic> Function() call,
+  ) async {
     try {
       await call();
       return null;
@@ -428,14 +436,18 @@ class PrintersApi {
   /// when it is null or empty. Prints nothing.
   Future<PrinterSearch> discover({String? network}) async {
     final json = await _api.post('/admin/printers/discover', {
-      if (network != null && network.trim().isNotEmpty) 'network': network.trim(),
+      if (network != null && network.trim().isNotEmpty)
+        'network': network.trim(),
     }) as Map<String, dynamic>;
     return (
       network: json['network'] as String,
       singleAddress: json['kind'] == 'ADDRESS',
       durationMs: json['durationMs'] as int,
       retried: json['retried'] as int? ?? 0,
-      printers: [for (final p in json['printers'] as List) FoundPrinter.fromJson(p as Map<String, dynamic>)],
+      printers: [
+        for (final p in json['printers'] as List)
+          FoundPrinter.fromJson(p as Map<String, dynamic>),
+      ],
     );
   }
 
@@ -443,18 +455,25 @@ class PrintersApi {
   /// needs [openTickets]; without it nothing is deleted and the server's
   /// question is returned (change redirect-open-tickets). Returns null when
   /// deleted.
-  Future<OpenTicketsRequired?> delete(int id, {OpenTicketsChoice? openTickets}) {
+  Future<OpenTicketsRequired?> delete(
+    int id, {
+    OpenTicketsChoice? openTickets,
+  }) {
     final query = openTickets == null
         ? ''
         : '?openTickets=${openTickets.action}${openTickets.target == null ? '' : '&target=${openTickets.target}'}';
-    return _askingForOpenTickets(() => _api.delete('/admin/printers/$id$query'));
+    return _askingForOpenTickets(
+      () => _api.delete('/admin/printers/$id$query'),
+    );
   }
 
   /// Pairs the USB printer with this device ([usb]: the printer as this
   /// device sees it) and returns the new bridge token; the previously paired
   /// device stops printing it (change add-escpos-printers, design D4).
   Future<String> pair(int id, UsbIdentity usb) async {
-    final json = await _api.post('/admin/printers/$id/pair', {'usb': usbIdentityToJson(usb)}) as Map<String, dynamic>;
+    final json = await _api.post('/admin/printers/$id/pair', {
+      'usb': usbIdentityToJson(usb),
+    }) as Map<String, dynamic>;
     return json['bridgeToken'] as String;
   }
 

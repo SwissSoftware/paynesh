@@ -119,9 +119,11 @@ the printer's next ticket and prints it, so orders from every phone print there,
    Chrome or Edge, press **USB printer on this device** the first time and choose the printer in the browser's
    window; on Android, allow the app to use the printer when asked.
 2. Press **Add** next to the printer. The form opens with connection **USB on a device**; enter the name, choose
-   what it prints and the paper width, and save. The printer is now **paired with this device**: only this device
-   (this browser, or this app) prints its tickets.
-3. Press **Test print** (from any device). The bridge prints the test ticket; the result shows within 30 seconds.
+   what it prints and the paper width, and save. The printer is now **paired with this device**: this device's bridge
+   talks to the USB printer, while tickets from every device logged into the same business are routed to it.
+3. On any device logged into the same business, an admin can see the configured USB printer on **Printers**; it is
+   listed separately from network search and does not need to be paired again on the phone. Press **Test print**
+   there to send a test through the existing bridge; the result shows within 30 seconds.
 4. Optionally press **Open print bridge**, or on the login screen **Print bridge** (no PIN needed on a paired device),
    to check the printer's status.
 
