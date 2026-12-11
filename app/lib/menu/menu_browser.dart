@@ -4,6 +4,7 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../ui/phone_theme.dart';
 import 'menu_models.dart';
 
 /// Tile border colours, assigned to categories in menu order (spec menu-catalog, "Waiter menu view"). The first three
@@ -144,12 +145,14 @@ class _MenuBrowserState extends State<MenuBrowser> {
           padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
           child: Row(
             children: [
-              const Text('Products per row'),
-              const Spacer(),
+              // Wraps on narrow phones with large text (spec phone-usability).
+              const Expanded(child: Text('Products per row')),
+              const SizedBox(width: 8),
               DropdownButton<int>(
                 key: const Key('menu-columns-selector'),
                 value: _productsPerRow ?? 0,
-                isDense: true,
+                // A full 48 px target on phones (spec phone-usability).
+                isDense: !isPhone(context),
                 items: [
                   for (final (label, value) in [
                     ('Auto', 0),
@@ -201,7 +204,10 @@ class _MenuBrowserState extends State<MenuBrowser> {
                                 : imageRowHeight
                                       .clamp(_minFixedImageRowHeight, _maxFixedImageRowHeight)
                                       .toDouble()
-                          : compactTileHeight,
+                          : compactTileHeight(
+                              Theme.of(context).textTheme,
+                              MediaQuery.textScalerOf(context),
+                            ),
                       child: Row(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         spacing: _gap,
@@ -251,8 +257,20 @@ class _MenuBrowserState extends State<MenuBrowser> {
   );
 }
 
-/// Height of a row of tiles without image: two lines of name and the price.
-const compactTileHeight = 76.0;
+/// Height of a row of tiles without image: two lines of name and the price,
+/// following the text sizes, so the phone theme and a larger system text fit
+/// (change phone-friendly-ui, design D4). 76 px with the regular theme.
+double compactTileHeight(TextTheme text, TextScaler scaler) {
+  double line(TextStyle? style) {
+    final size = style?.fontSize ?? 14;
+    return scaler.scale(size) * (style?.height ?? 1.43);
+  }
+
+  return (2 * line(text.titleSmall) + line(text.bodyMedium) + _compactTilePadding.vertical)
+      .roundToDouble();
+}
+
+const _compactTilePadding = EdgeInsets.fromLTRB(10, 8, 8, 8);
 
 /// An item's tile: the image with name and price below, or, without image, a
 /// compact tile with name and price on the item's [fill] colour.
@@ -285,7 +303,7 @@ class MenuTile extends StatelessWidget {
           ? 'CHF ${item.price}'
           : 'CHF ${item.price} · ${item.durationMin} min',
       key: Key('menu-tile-price-${item.id}'),
-      style: compact ? text.bodySmall?.copyWith(color: itemTextColor) : text.bodySmall,
+      style: compact ? text.bodyMedium?.copyWith(color: itemTextColor) : text.bodyMedium,
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
     );
@@ -304,7 +322,7 @@ class MenuTile extends StatelessWidget {
         onTap: onTap,
         child: compact
             ? Padding(
-                padding: const EdgeInsets.fromLTRB(10, 8, 8, 8),
+                padding: _compactTilePadding,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisAlignment: MainAxisAlignment.center,

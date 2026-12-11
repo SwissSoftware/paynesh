@@ -5,6 +5,7 @@ import '../api/api_client.dart';
 import '../bridge/bridge_store.dart';
 import '../bridge/usb_printer_port.dart';
 import '../orders/order_history_screen.dart' show formatTime;
+import '../ui/phone_theme.dart';
 import 'printers_api.dart';
 
 /// Admin: the printers, with a test print. Each printer prints the lines of
@@ -173,6 +174,16 @@ class _PrintersScreenState extends State<PrintersScreen> {
         ),
       ];
     }
+    final request = _port.chooser
+        ? TextButton(
+            key: const Key('usb-request'),
+            onPressed: _requestUsb,
+            child: const Text('USB printer on this device'),
+          )
+        : null;
+    // On phones the button does not fit next to the title (spec
+    // phone-usability, "No horizontal overflow on phones").
+    final phone = isPhone(context);
     return [
       ListTile(
         key: const Key('usb-section'),
@@ -181,14 +192,13 @@ class _PrintersScreenState extends State<PrintersScreen> {
         subtitle: _devices.isEmpty
             ? const Text('No USB printer connected or allowed yet')
             : null,
-        trailing: _port.chooser
-            ? TextButton(
-                key: const Key('usb-request'),
-                onPressed: _requestUsb,
-                child: const Text('USB printer on this device'),
-              )
-            : null,
+        trailing: phone ? null : request,
       ),
+      if (phone && request != null)
+        Padding(
+          padding: const EdgeInsets.only(left: 56, right: 16),
+          child: Align(alignment: AlignmentDirectional.centerStart, child: request),
+        ),
       for (final (i, d) in _devices.indexed)
         ListTile(
           key: Key('usb-device-$i'),
@@ -890,6 +900,8 @@ class _PrinterFormDialogState extends State<_PrinterFormDialog> {
       DropdownButtonFormField<String>(
         key: const Key('printer-connection'),
         initialValue: _connection,
+        // Long labels fit phones with an ellipsis (spec phone-usability).
+        isExpanded: true,
         decoration: InputDecoration(
           labelText: 'Connection',
           errorText: _fieldErrors['connection'],
@@ -903,7 +915,7 @@ class _PrinterFormDialogState extends State<_PrinterFormDialog> {
             DropdownMenuItem(
               key: Key('printer-connection-$c'),
               value: c,
-              child: Text(PrinterConnection.label(c)),
+              child: Text(PrinterConnection.label(c), overflow: TextOverflow.ellipsis),
             ),
         ],
         onChanged: (v) => setState(() => _connection = v ?? _connection),
@@ -963,6 +975,7 @@ class _PrinterFormDialogState extends State<_PrinterFormDialog> {
       DropdownButtonFormField<int>(
         key: const Key('printer-paper-width'),
         initialValue: _paperWidth,
+        isExpanded: true,
         decoration: InputDecoration(
           labelText: 'Paper width',
           errorText: _fieldErrors['paperWidth'],
@@ -971,12 +984,12 @@ class _PrinterFormDialogState extends State<_PrinterFormDialog> {
           DropdownMenuItem(
             key: Key('printer-paper-80'),
             value: 80,
-            child: Text('80 mm (48 characters)'),
+            child: Text('80 mm (48 characters)', overflow: TextOverflow.ellipsis),
           ),
           DropdownMenuItem(
             key: Key('printer-paper-58'),
             value: 58,
-            child: Text('58 mm (32 characters)'),
+            child: Text('58 mm (32 characters)', overflow: TextOverflow.ellipsis),
           ),
         ],
         onChanged: (v) => setState(() => _paperWidth = v ?? _paperWidth),
@@ -987,10 +1000,8 @@ class _PrinterFormDialogState extends State<_PrinterFormDialog> {
   /// Warnings that do not prevent saving (change redirect-open-tickets, spec
   /// "Printer address warnings").
   List<Widget> _addressWarnings(BuildContext context) {
-    final style = TextStyle(
-      color: Theme.of(context).colorScheme.error,
-      fontSize: 12,
-    );
+    final theme = Theme.of(context);
+    final style = theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.error);
     final same = _sameAddress;
     return [
       if (isPublicIpv4(_address.text))

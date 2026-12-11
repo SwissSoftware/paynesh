@@ -155,7 +155,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
           style: text.bodySmall,
         ),
         const SizedBox(height: 8),
-        Row(
+        // Wraps the buttons below the preview on narrow phones.
+        Wrap(
+          spacing: 12,
+          runSpacing: 8,
+          crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             Container(
               width: 160,
@@ -178,21 +182,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       errorBuilder: (_, _, _) => const Icon(Icons.broken_image),
                     ),
             ),
-            const SizedBox(width: 12),
             OutlinedButton.icon(
               key: const Key('logo-upload'),
               onPressed: _logoBusy ? null : _uploadLogo,
               icon: const Icon(Icons.upload),
               label: Text(url == null ? 'Upload logo' : 'Replace'),
             ),
-            if (url != null) ...[
-              const SizedBox(width: 8),
+            if (url != null)
               TextButton(
                 key: const Key('logo-remove'),
                 onPressed: _logoBusy ? null : () => _changeLogo(widget.api.removeLogo),
                 child: const Text('Remove'),
               ),
-            ],
           ],
         ),
         if (_logoError != null)

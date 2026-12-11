@@ -10,6 +10,7 @@ import 'package:paynesh_pos/settings/settings_screen.dart';
 
 import 'support/app_harness.dart';
 import 'support/fake_backend.dart';
+import 'support/phone.dart';
 import 'support/test_image.dart';
 
 /// A fake backend with admin "boss" logged in as token "t", and its settings API.
@@ -423,5 +424,20 @@ void main() {
       expect(backend.salon.lastSettingsBody, containsPair('logoOnTickets', false));
       expect(backend.salon.settings['logoOnReceipts'], isTrue);
     });
+  });
+
+  testWidgets('on a narrow phone settings fit and every text is readable', (tester) async {
+    // Spec phone-usability, "Hint and error text readable" and "No horizontal overflow".
+    await start(tester, user: 'boss', template: 'salon');
+    // Tall, so every section is built at once.
+    await pumpPhone(tester, 360, height: 4000);
+    await tester.tap(find.byKey(const Key('nav-more')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Settings'));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(SettingsScreen), findsOneWidget);
+    expectMinFontSize(tester, 14);
+    expect(tester.takeException(), isNull);
   });
 }

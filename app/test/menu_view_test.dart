@@ -11,6 +11,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'support/app_harness.dart';
 import 'support/fake_backend.dart';
+import 'support/phone.dart';
 
 Future<AppHarness> openMenu(
   WidgetTester tester,
@@ -62,6 +63,12 @@ Future<void> pumpMenuBrowser(WidgetTester tester, List<MenuCategoryData> categor
   await tester.pumpAndSettle();
 }
 
+/// The expected height of a compact tile for the theme and text scale it is shown with.
+double expectedCompactHeight(WidgetTester tester, int id) {
+  final context = tester.element(find.byKey(Key('menu-tile-$id')));
+  return compactTileHeight(Theme.of(context).textTheme, MediaQuery.textScalerOf(context));
+}
+
 void main() {
   testWidgets('shows active items as tiles with name and price', (tester) async {
     late int cola, tiramisu;
@@ -96,7 +103,12 @@ void main() {
 
     for (final id in [cola, pizza]) {
       expect(find.byKey(Key('placeholder-$id')), findsNothing);
-      expect(tester.getSize(find.byKey(Key('menu-tile-$id'))).height, compactTileHeight);
+      expect(
+        tester.getSize(find.byKey(Key('menu-tile-$id'))).height,
+        expectedCompactHeight(tester, id),
+      );
+      // Unchanged on wide screens (change phone-friendly-ui).
+      expect(tester.getSize(find.byKey(Key('menu-tile-$id'))).height, 76);
     }
     expect(
       find.descendant(of: find.byKey(Key('menu-tile-$cola')), matching: find.text('Cola')),
@@ -459,6 +471,50 @@ void main() {
 
     expect(find.text('CHF 120.00 · 60 min'), findsOneWidget);
     expect(find.byKey(Key('placeholder-$facial')), findsNothing);
-    expect(tester.getSize(find.byKey(Key('menu-tile-$facial'))).height, compactTileHeight);
+    expect(
+      tester.getSize(find.byKey(Key('menu-tile-$facial'))).height,
+      expectedCompactHeight(tester, facial),
+    );
+  });
+
+  group('on a phone', () {
+    // Spec phone-usability, "Item price readable" and "Long item name fits the tile".
+    for (final scale in [1.0, 1.3]) {
+      testWidgets('a compact tile has a large name and a readable price at ${scale * 100}% text', (
+        tester,
+      ) async {
+        late int cola, spaghetti;
+        await openMenu(tester, (b) {
+          final c = b.addCategory('Mixed');
+          cola = b.addItem(c, 'Cola', '4.50');
+          spaghetti = b.addItem(c, 'Spaghetti Carbonara grande', '24.00');
+        });
+        tester.platformDispatcher.textScaleFactorTestValue = scale;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        await pumpPhone(tester, 360);
+
+        final name = find.descendant(
+          of: find.byKey(Key('menu-tile-$spaghetti')),
+          matching: find.text('Spaghetti Carbonara grande'),
+        );
+        expect(fontSizeOf(tester, name), greaterThanOrEqualTo(16));
+        expect(tester.widget<Text>(name).maxLines, 2);
+        expect(
+          fontSizeOf(tester, find.byKey(Key('menu-tile-price-$cola'))),
+          greaterThanOrEqualTo(14),
+        );
+        final tile = tester.getRect(find.byKey(Key('menu-tile-$spaghetti')));
+        final price = tester.getRect(find.byKey(Key('menu-tile-price-$spaghetti')));
+        expect(
+          tile.contains(price.bottomRight - const Offset(1, 1)),
+          isTrue,
+          reason: 'price visible',
+        );
+        expect(tile.height, expectedCompactHeight(tester, spaghetti));
+        expect(tile.height, greaterThan(76));
+        expectMinFontSize(tester, 14);
+        expect(tester.takeException(), isNull);
+      });
+    }
   });
 }

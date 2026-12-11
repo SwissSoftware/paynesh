@@ -14,6 +14,7 @@ import 'config.dart';
 import 'home/home_shell.dart';
 import 'net/site_trust.dart';
 import 'station/station_devices.dart';
+import 'ui/phone_theme.dart';
 
 void main() {
   // The session restore below reads the token over a platform channel (secure storage on mobile).
@@ -63,6 +64,9 @@ class PosApp extends StatefulWidget {
 }
 
 class _PosAppState extends State<PosApp> {
+  static final _theme = ThemeData(colorSchemeSeed: Colors.lightBlueAccent, useMaterial3: true);
+  static final _phoneTheme = phoneTheme(_theme);
+
   bool _businessRestored = false;
   late final BridgeController _bridgeController = BridgeController(
     store: widget.bridge.store,
@@ -112,7 +116,14 @@ class _PosAppState extends State<PosApp> {
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'paynesh POS',
-      theme: ThemeData(colorSchemeSeed: Colors.lightBlueAccent, useMaterial3: true),
+      theme: _theme,
+      // Phone sizing below the breakpoint (change phone-friendly-ui, design
+      // D1). Always the same Theme widget, so crossing the breakpoint keeps
+      // the state below it, such as the order being built.
+      builder: (context, child) => Theme(
+        data: MediaQuery.sizeOf(context).width < phoneBreakpoint ? _phoneTheme : _theme,
+        child: child ?? const SizedBox.shrink(),
+      ),
       // The Print bridge screen (design D10); also opened by its address, e.g.
       // a kiosk window on https://pos.example.ch/#/bridge.
       routes: {

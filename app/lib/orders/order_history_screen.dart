@@ -546,12 +546,11 @@ class _OrderTile extends StatelessWidget {
             ? Text(order.tableLabel!, style: text.labelLarge, maxLines: 1)
             : const Icon(Icons.person),
       ),
-      title: Row(
-        children: [
-          Flexible(child: Text(order.title)),
-          const SizedBox(width: 8),
-          ?_printIcon(order.printStatus, error),
-        ],
+      // The print icon wraps below the title on narrow phones with large text.
+      title: Wrap(
+        spacing: 8,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [Text(order.title), ?_printIcon(order.printStatus, error)],
       ),
       subtitle: Text(
         subtitle.join('\n'),

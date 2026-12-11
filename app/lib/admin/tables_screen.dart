@@ -292,7 +292,10 @@ class _TablesScreenState extends State<TablesScreen> {
     final selecting = _selected != null;
     return Padding(
       padding: const EdgeInsets.fromLTRB(8, 8, 8, 0),
+      // Flexible buttons: the phone theme's larger labels must fit 360 px at
+      // 130 % text (change phone-friendly-ui).
       child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           if (selecting)
             Padding(
@@ -301,18 +304,21 @@ class _TablesScreenState extends State<TablesScreen> {
                   style: Theme.of(context).textTheme.bodyMedium),
             )
           else ...[
-            TextButton.icon(
-              key: const Key('table-select'),
-              onPressed: _tables?.isEmpty ?? true ? null : () => setState(() => _selected = {}),
-              icon: const Icon(Icons.checklist),
-              label: const Text('Select'),
+            Flexible(
+              child: TextButton.icon(
+                key: const Key('table-select'),
+                onPressed: _tables?.isEmpty ?? true ? null : () => setState(() => _selected = {}),
+                icon: const Icon(Icons.checklist),
+                label: const Text('Select'),
+              ),
             ),
-            const Spacer(),
-            TextButton.icon(
-              key: const Key('group-add'),
-              onPressed: () => _openGroupForm(),
-              icon: const Icon(Icons.add),
-              label: const Text('Add group'),
+            Flexible(
+              child: TextButton.icon(
+                key: const Key('group-add'),
+                onPressed: () => _openGroupForm(),
+                icon: const Icon(Icons.add),
+                label: const Text('Add group'),
+              ),
             ),
           ],
         ],

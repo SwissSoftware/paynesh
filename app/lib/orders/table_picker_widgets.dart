@@ -98,15 +98,18 @@ class TableGroupTabs extends StatelessWidget {
                   onSelected: (_) => onSelect(null),
                 ),
                 for (final g in groups)
-                  GestureDetector(
-                    onLongPress: () => onFavorite(g.id),
-                    child: ChoiceChip(
-                      key: Key('table-group-${g.id}'),
-                      label: Text(g.name),
-                      avatar: g.id == favoriteId ? const Icon(Icons.star, size: 18) : null,
-                      selected: selected == g.id,
-                      showCheckmark: false,
-                      onSelected: (_) => onSelect(g.id),
+                  // One semantics node with the tab's label for tap and long press.
+                  MergeSemantics(
+                    child: GestureDetector(
+                      onLongPress: () => onFavorite(g.id),
+                      child: ChoiceChip(
+                        key: Key('table-group-${g.id}'),
+                        label: Text(g.name),
+                        avatar: g.id == favoriteId ? const Icon(Icons.star, size: 18) : null,
+                        selected: selected == g.id,
+                        showCheckmark: false,
+                        onSelected: (_) => onSelect(g.id),
+                      ),
                     ),
                   ),
               ],

@@ -4,6 +4,7 @@ import '../api/api_client.dart';
 import '../customers/customer_models.dart';
 import '../invoices/invoice_models.dart';
 import '../invoices/invoices_screen.dart';
+import '../ui/phone_theme.dart';
 import 'report_api.dart';
 
 /// The sales report for admins: a month (default the current one) or a date
@@ -166,7 +167,7 @@ class _ReportScreenState extends State<ReportScreen> {
                     children: [
                       for (final d in report.days)
                         ListTile(
-                          dense: true,
+                          dense: !isPhone(context),
                           title: Text(swissDate(d.date)),
                           subtitle: Text('${d.invoiceCount} invoices'),
                           trailing: Text('CHF ${d.revenue}'),
@@ -178,7 +179,7 @@ class _ReportScreenState extends State<ReportScreen> {
                     children: [
                       for (final s in report.services)
                         ListTile(
-                          dense: true,
+                          dense: !isPhone(context),
                           title: Text(s.name),
                           subtitle: Text('${s.quantity} ×'),
                           trailing: Text('CHF ${s.revenue}'),
@@ -190,7 +191,7 @@ class _ReportScreenState extends State<ReportScreen> {
                     children: [
                       for (final c in report.customers)
                         ListTile(
-                          dense: true,
+                          dense: !isPhone(context),
                           title: Text(c.name),
                           subtitle: Text(
                             c.number == null

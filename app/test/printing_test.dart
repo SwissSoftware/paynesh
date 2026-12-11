@@ -10,6 +10,7 @@ import 'package:paynesh_pos/orders/order_history_screen.dart' show formatTime;
 
 import 'support/app_harness.dart';
 import 'support/fake_backend.dart';
+import 'support/phone.dart';
 
 /// Logs in on the History tab (or as an admin), with Cola and Margherita on
 /// the menu.
@@ -93,6 +94,32 @@ void main() {
       await tester.pageBack();
       await tester.pumpAndSettle();
       expect(find.textContaining('Ticket failed'), findsNothing);
+    });
+
+    testWidgets('on a phone a ticket row and its reprint button are full targets', (
+      tester,
+    ) async {
+      // Spec phone-usability, "Reprint a ticket".
+      final (app, _, pizza) = await start(tester);
+      final order = app.backend.addSentOrder('12', app.backend.staff.first, [(pizza, 1)]);
+      final ticket = app.backend.addTicket(order, status: 'failed', error: 'paper end');
+      await pumpPhone(tester, 400);
+      await open(tester, 'History');
+      await tester.tap(find.byKey(Key('history-order-${order['id']}')));
+      await tester.pumpAndSettle();
+
+      final row = find.byKey(Key('ticket-${ticket['id']}'));
+      final reprint = find.byKey(Key('ticket-reprint-${ticket['id']}'));
+      await tester.ensureVisible(row);
+      await tester.pumpAndSettle();
+      expect(tester.getSize(row).height, greaterThanOrEqualTo(48));
+      expect(tester.getSize(reprint).height, greaterThanOrEqualTo(48));
+      expectMinFontSize(tester, 14);
+      expect(tester.takeException(), isNull);
+
+      await tester.tap(reprint);
+      await tester.pumpAndSettle();
+      expect((order['tickets'] as List), hasLength(2));
     });
 
     testWidgets('a ticket still printing cannot be reprinted yet', (
@@ -683,6 +710,25 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(app.backend.printers.single['address'], '192.1.168.106');
+      });
+
+      testWidgets('on a phone the warning is readable', (tester) async {
+        // Spec phone-usability, "Hint and error text readable".
+        await start(tester, admin: true);
+        await pumpPhone(tester, 400);
+        await tester.tap(find.byKey(const Key('nav-more')));
+        await tester.pumpAndSettle();
+        await open(tester, 'Printers');
+        await tester.tap(find.byKey(const Key('printer-add')));
+        await tester.pumpAndSettle();
+
+        await enterAddress(tester, '192.1.168.106');
+
+        expect(
+          fontSizeOf(tester, find.byKey(const Key('printer-address-public'))),
+          greaterThanOrEqualTo(14),
+        );
+        expect(tester.takeException(), isNull);
       });
 
       testWidgets('an address used by another printer names it', (

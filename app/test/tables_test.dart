@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:paynesh_pos/orders/polling.dart';
 
 import 'support/app_harness.dart';
+import 'support/phone.dart';
 import 'support/table_picker.dart';
 
 /// Logs in with a Cola on the menu; Anna is a waiter, Boss an admin.
@@ -518,6 +519,37 @@ void main() {
 
       expect(app.backend.orders.single['tableLabel'], '40');
       expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('chips and group tabs are full touch targets on a phone', (tester) async {
+      // Spec phone-usability, "Table chips".
+      final semantics = tester.ensureSemantics();
+      final (app, _) = await start(tester, size: const Size(400, 800));
+      final terrace = app.backend.addTableGroup('Terrace');
+      app.backend
+        ..addTable('1', groupId: terrace)
+        ..addTable('2', name: 'Window', groupId: terrace)
+        ..addTable('3');
+      await tester.pump(Polling.pollInterval);
+      await tester.pumpAndSettle();
+      await openPicker(tester);
+
+      for (final finder in [
+        chip('1'),
+        chip('2'),
+        chip('3'),
+        find.byKey(const Key('table-group-all')),
+        find.byKey(Key('table-group-$terrace')),
+      ]) {
+        expect(tester.getSize(finder).height, greaterThanOrEqualTo(48));
+      }
+      expect(
+        fontSizeOf(tester, find.descendant(of: chip('2'), matching: find.text('Window'))),
+        greaterThanOrEqualTo(14),
+      );
+      await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
+      expectMinFontSize(tester, 14, within: tableSheet());
+      semantics.dispose();
     });
   });
 }

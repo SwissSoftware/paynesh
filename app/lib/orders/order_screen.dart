@@ -10,6 +10,7 @@ import '../invoices/invoice_api.dart';
 import '../menu/menu_api.dart';
 import '../menu/menu_browser.dart';
 import '../menu/menu_models.dart';
+import '../ui/phone_theme.dart';
 import 'draft_store.dart';
 import 'order_api.dart';
 import 'order_models.dart';
@@ -527,7 +528,7 @@ class _OrderScreenState extends State<OrderScreen> with Polling {
   @override
   Widget build(BuildContext context) {
     final menu = _menu;
-    final wide = MediaQuery.sizeOf(context).width >= 720;
+    final wide = !isPhone(context);
 
     Widget body;
     if (_error != null && menu == null) {
@@ -755,10 +756,15 @@ class _DraftPanel extends StatelessWidget {
               padding: const EdgeInsets.fromLTRB(16, 8, 8, 0),
               child: Row(
                 children: [
-                  Text(
-                    count == 1 ? '1 item' : '$count items',
-                    key: const Key('order-count'),
-                    style: text.titleMedium,
+                  // The total stays whole; the count gives way on narrow phones.
+                  Flexible(
+                    child: Text(
+                      count == 1 ? '1 item' : '$count items',
+                      key: const Key('order-count'),
+                      style: text.titleMedium,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   ),
                   Text(' · ', style: text.titleMedium),
                   Text('CHF ${chf(total)}', key: const Key('order-total'), style: text.titleMedium),
@@ -850,7 +856,8 @@ class _TableLine extends StatelessWidget {
             : ['Table $number', ?match?.name, ?group].join(' · ');
         return ListTile(
           key: const Key('table-line'),
-          dense: true,
+          // Full height on phones (spec phone-usability, 48 px targets).
+          dense: !isPhone(context),
           leading: Icon(
             Icons.table_restaurant_outlined,
             color: error != null ? theme.colorScheme.error : null,
@@ -1020,8 +1027,9 @@ class _DraftLineTile extends StatelessWidget {
   final int index;
   final DraftLine line;
 
-  /// Phone layout: tighter spacing, so long names keep some room next to the
-  /// buttons.
+  /// Phone layout: the name and note on top at full width, the buttons in a
+  /// row below, so each button keeps a full 48 px target (change
+  /// phone-friendly-ui, design D3).
   final bool dense;
   final bool enabled;
   final void Function(DraftLine line, int qty) onQty;
@@ -1030,41 +1038,70 @@ class _DraftLineTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ListTile(
+    final theme = Theme.of(context);
+    final name = Text(line.item.name, maxLines: 2, overflow: TextOverflow.ellipsis);
+    final note = line.note == null ? null : Text(line.note!);
+    final qty = Text('${line.qty}', key: Key('line-qty-$index'));
+    final buttons = [
+      IconButton(
+        key: Key('line-dec-$index'),
+        tooltip: 'One less',
+        icon: const Icon(Icons.remove_circle_outline),
+        onPressed: enabled && line.qty > 1 ? () => onQty(line, line.qty - 1) : null,
+      ),
+      if (dense)
+        ConstrainedBox(
+          constraints: const BoxConstraints(minWidth: 32),
+          child: DefaultTextStyle.merge(
+            style: theme.textTheme.titleMedium,
+            textAlign: TextAlign.center,
+            child: qty,
+          ),
+        )
+      else
+        qty,
+      IconButton(
+        key: Key('line-inc-$index'),
+        tooltip: 'One more',
+        icon: const Icon(Icons.add_circle_outline),
+        onPressed: enabled && line.qty < 99 ? () => onQty(line, line.qty + 1) : null,
+      ),
+      IconButton(
+        key: Key('line-note-$index'),
+        tooltip: 'Note',
+        icon: const Icon(Icons.edit_note),
+        onPressed: enabled ? () => onNote(line) : null,
+      ),
+      IconButton(
+        key: Key('line-remove-$index'),
+        tooltip: 'Remove',
+        icon: const Icon(Icons.delete_outline),
+        onPressed: enabled ? () => onRemove(line) : null,
+      ),
+    ];
+    if (!dense) {
+      return ListTile(
+        key: Key('draft-line-$index'),
+        title: name,
+        subtitle: note,
+        trailing: Row(mainAxisSize: MainAxisSize.min, children: buttons),
+      );
+    }
+    return Padding(
       key: Key('draft-line-$index'),
-      visualDensity: dense ? VisualDensity.compact : null,
-      contentPadding: dense ? const EdgeInsets.only(left: 16, right: 4) : null,
-      horizontalTitleGap: dense ? 8 : null,
-      title: Text(line.item.name, maxLines: 2, overflow: TextOverflow.ellipsis),
-      subtitle: line.note == null ? null : Text(line.note!),
-      trailing: Row(
-        mainAxisSize: MainAxisSize.min,
+      padding: const EdgeInsets.fromLTRB(16, 8, 8, 0),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          IconButton(
-            key: Key('line-dec-$index'),
-            tooltip: 'One less',
-            icon: const Icon(Icons.remove_circle_outline),
-            onPressed: enabled && line.qty > 1 ? () => onQty(line, line.qty - 1) : null,
-          ),
-          Text('${line.qty}', key: Key('line-qty-$index')),
-          IconButton(
-            key: Key('line-inc-$index'),
-            tooltip: 'One more',
-            icon: const Icon(Icons.add_circle_outline),
-            onPressed: enabled && line.qty < 99 ? () => onQty(line, line.qty + 1) : null,
-          ),
-          IconButton(
-            key: Key('line-note-$index'),
-            tooltip: 'Note',
-            icon: const Icon(Icons.edit_note),
-            onPressed: enabled ? () => onNote(line) : null,
-          ),
-          IconButton(
-            key: Key('line-remove-$index'),
-            tooltip: 'Remove',
-            icon: const Icon(Icons.delete_outline),
-            onPressed: enabled ? () => onRemove(line) : null,
-          ),
+          DefaultTextStyle.merge(style: theme.textTheme.bodyLarge, child: name),
+          if (note != null)
+            DefaultTextStyle.merge(
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+              child: note,
+            ),
+          Row(mainAxisAlignment: MainAxisAlignment.end, spacing: 4, children: buttons),
         ],
       ),
     );

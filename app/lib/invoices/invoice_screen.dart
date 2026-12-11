@@ -5,6 +5,7 @@ import '../customers/customer_models.dart';
 import '../orders/text_dialog.dart';
 import 'invoice_api.dart';
 import 'invoice_models.dart';
+import '../ui/phone_theme.dart';
 import 'invoices_screen.dart';
 
 /// Opens an invoice on its own page.
@@ -159,7 +160,7 @@ class _InvoiceScreenState extends State<InvoiceScreen> {
         for (final l in i.lines)
           ListTile(
             contentPadding: EdgeInsets.zero,
-            dense: true,
+            dense: !isPhone(context),
             title: Text('${l.qty} × ${l.name}'),
             subtitle: l.note == null ? null : Text(l.note!),
             trailing: Text(l.amount),

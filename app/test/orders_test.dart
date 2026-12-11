@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'support/app_harness.dart';
 import 'support/fake_backend.dart';
+import 'support/phone.dart';
 import 'support/table_picker.dart';
 
 class _Menu {
@@ -1234,6 +1235,96 @@ void main() {
     });
   });
 
+  group('phone sizing', () {
+    // Spec phone-usability.
+    const phone = Size(360, 780);
+
+    /// Anna on a phone with "Spaghetti Carbonara grande" (24.00) as first item.
+    Future<(AppHarness, int)> startWithPasta(WidgetTester tester, {Size size = phone}) async {
+      late int spaghetti;
+      final (app, _) = await start(
+        tester,
+        size: size,
+        setup: (b) =>
+            spaghetti = b.addItem(b.addCategory('Pasta'), 'Spaghetti Carbonara grande', '24.00'),
+      );
+      return (app, spaghetti);
+    }
+
+    Finder lineButton(String kind) => find.byKey(Key('line-$kind-0'));
+
+    testWidgets('order line buttons are full-size and apart, even for a long line of 12', (
+      tester,
+    ) async {
+      final (_, spaghetti) = await startWithPasta(tester);
+      await enterTable(tester, '12');
+      await tapTile(tester, spaghetti);
+      await toggleLines(tester);
+      for (var i = 0; i < 11; i++) {
+        await tester.tap(lineButton('inc'));
+        await tester.pump();
+      }
+      await tester.pumpAndSettle();
+
+      expect(tester.widget<Text>(find.byKey(const Key('line-qty-0'))).data, '12');
+      expect(draftNames(tester), ['Spaghetti Carbonara grande']);
+      final rects = [
+        for (final kind in ['dec', 'inc', 'note', 'remove']) tester.getRect(lineButton(kind)),
+      ];
+      for (final (i, r) in rects.indexed) {
+        expect(r.width, greaterThanOrEqualTo(48));
+        expect(r.height, greaterThanOrEqualTo(48));
+        expect(r.right, lessThanOrEqualTo(phone.width));
+        for (final other in rects.skip(i + 1)) {
+          expect(r.overlaps(other), isFalse);
+        }
+      }
+      expectMinFontSize(tester, 14, within: find.byKey(const Key('draft-line-0')));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('tapping "One more" at its edge only increments', (tester) async {
+      final (_, spaghetti) = await startWithPasta(tester);
+      await tapTile(tester, spaghetti);
+      await toggleLines(tester);
+
+      final inc = tester.getRect(lineButton('inc'));
+      await tester.tapAt(inc.centerRight - const Offset(2, 0));
+      await tester.pumpAndSettle();
+
+      expect(tester.widget<Text>(find.byKey(const Key('line-qty-0'))).data, '2');
+      expect(find.byType(AlertDialog), findsNothing);
+    });
+
+    testWidgets('table and total are large and the table line a full target', (tester) async {
+      final (_, spaghetti) = await startWithPasta(tester);
+      await enterTable(tester, '12');
+      await tapTile(tester, spaghetti);
+
+      expect(tableLineLabel(tester), 'Table 12');
+      expect(
+        fontSizeOf(tester, find.byKey(const Key('table-line-label'))),
+        greaterThanOrEqualTo(16),
+      );
+      expect(fontSizeOf(tester, find.byKey(const Key('order-total'))), greaterThanOrEqualTo(16));
+      expect(tester.getSize(tableLine()).height, greaterThanOrEqualTo(48));
+    });
+
+    testWidgets('the send button spans the order bar with a large label', (tester) async {
+      final (_, spaghetti) = await startWithPasta(tester, size: const Size(390, 844));
+      await tapTile(tester, spaghetti);
+
+      final button = tester.getRect(sendButton());
+      final panel = tester.getRect(find.byKey(const Key('order-panel')));
+      expect(button.height, greaterThanOrEqualTo(48));
+      expect(button.width, panel.width - 32);
+      expect(
+        fontSizeOf(tester, find.descendant(of: sendButton(), matching: find.byType(Text))),
+        greaterThanOrEqualTo(16),
+      );
+    });
+  });
+
   group('phone navigation', () {
     Finder destinations() => find.descendant(
       of: find.byType(NavigationBar),
@@ -1369,6 +1460,27 @@ void main() {
 
       expect(find.text('Table 7'), findsOneWidget);
       expect(find.text('No orders match the filters.'), findsNothing);
+    });
+
+    testWidgets('on a 360 px phone the history and an order fit with readable text', (
+      tester,
+    ) async {
+      // Spec phone-usability, "No horizontal overflow on phones".
+      final (app, menu) = await start(tester, size: const Size(360, 780));
+      final order = app.backend.addSentOrder('12', app.backend.staff.first, [
+        (menu.pizza, 12),
+        (menu.cola, 1),
+      ]);
+      app.backend.addTicket(order, status: 'failed', error: 'paper end');
+      await openHistory(tester);
+
+      expectMinFontSize(tester, 14);
+      expect(tester.takeException(), isNull);
+
+      await tester.tap(find.byKey(Key('history-order-${order['id']}')));
+      await tester.pumpAndSettle();
+      expectMinFontSize(tester, 14);
+      expect(tester.takeException(), isNull);
     });
 
     testWidgets('filters fit on a narrow screen', (tester) async {
