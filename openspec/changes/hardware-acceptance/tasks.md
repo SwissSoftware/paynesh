@@ -29,9 +29,9 @@ Moved unchanged from the origin changes so those can be archived. The origin is 
 
 ## 5. Android and iOS
 
-- [ ] 5.1 [add-pos-ordering-system 10.1] Add the Android and iOS targets to the Flutter app with a configurable backend URL. Verify that the app starts on an Android emulator and an iOS simulator against the HTTPS backend
-- [ ] 5.2 [add-pos-ordering-system 10.2] Implement the token storage interface with secure storage (Keychain/Keystore). Verify login/logout manually on Android and iOS
-- [ ] 5.3 [add-pos-ordering-system 10.3] Check the menu tiles, order screen, order history, and print status on both platforms, including the image cache. Verify manually on both platforms that an order sent on one device appears in the history on the other (≤ 5 s)
+- [x] 5.1 [add-pos-ordering-system 10.1] Add the Android and iOS targets to the Flutter app with a configurable backend URL. Verify that the app starts on an Android emulator and an iOS simulator against the HTTPS backend
+- [x] 5.2 [add-pos-ordering-system 10.2] Implement the token storage interface with secure storage (Keychain/Keystore). Verify login/logout manually on Android and iOS
+- [x] 5.3 [add-pos-ordering-system 10.3] Check the menu tiles, order screen, order history, and print status on both platforms, including the image cache. Verify manually on both platforms that an order sent on one device appears in the history on the other (≤ 5 s)
 - [ ] 5.4 [add-pos-ordering-system 10.4] Configure the iOS build (NSLocalNetworkUsageDescription, ATS-compatible HTTPS) and Android release signing, and build for the distribution channel (TestFlight/internal track). Verify that the app installs from that channel on a real device
 - [ ] 5.5 [add-salon-mode 14.2] Download the PDF through `export/file_saver` on web, Android, and iOS. Verify on web in a widget test and manually on one Android and one iOS device
-- [ ] 5.6 [add-pos-ordering-system 10.5] Repeat the on-site flow from 4.1 with a waiter on Android and a waiter on iOS, and record the result in `docs/acceptance.md`
+- [x] 5.6 [add-pos-ordering-system 10.5] Repeat the on-site flow from 4.1 with a waiter on Android and a waiter on iOS, and record the result in `docs/acceptance.md`

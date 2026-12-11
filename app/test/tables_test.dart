@@ -160,7 +160,7 @@ void main() {
 
       expect(app.backend.tables.single['active'], isFalse);
       expect(find.text('inactive'), findsOneWidget);
-      await tester.tap(find.text('New order'));
+      await tester.tap(find.text('Order'));
       await tester.pumpAndSettle();
       await openPicker(tester);
       expect(chip('T1'), findsNothing);

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../branding/paynesh_logo.dart';
 import 'business.dart';
 import 'session.dart';
 
@@ -76,56 +77,57 @@ class _BusinessCodeScreenState extends State<BusinessCodeScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 360),
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(
-                  'paynesh POS',
-                  style: Theme.of(context).textTheme.headlineMedium,
-                  textAlign: TextAlign.center,
-                ),
-                const SizedBox(height: 8),
-                const Text(
-                  'Enter the code of your business. Your admin knows it.',
-                  textAlign: TextAlign.center,
-                ),
-                const SizedBox(height: 24),
-                TextField(
-                  key: const Key('business-code'),
-                  controller: _code,
-                  decoration: const InputDecoration(labelText: 'Business code'),
-                  autocorrect: false,
-                  textInputAction: TextInputAction.go,
-                  onSubmitted: (_) => _submit(),
-                  enabled: !_busy,
-                ),
-                const SizedBox(height: 12),
-                if (_error != null)
-                  Text(
-                    _error!,
-                    key: const Key('business-code-error'),
-                    style: TextStyle(
-                      color: Theme.of(context).colorScheme.error,
-                    ),
+        // Scrolls when the keyboard leaves too little room (design D4).
+        child: SingleChildScrollView(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 360),
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const Center(child: PayneshLogo.full()),
+                  const SizedBox(height: 16),
+                  const Text(
+                    'Enter the code of your business. Your admin knows it.',
                     textAlign: TextAlign.center,
                   ),
-                const SizedBox(height: 12),
-                FilledButton(
-                  key: const Key('business-code-submit'),
-                  onPressed: _busy ? null : _submit,
-                  child: _busy
-                      ? const SizedBox.square(
-                          dimension: 20,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Text('Continue'),
-                ),
-              ],
+                  const SizedBox(height: 24),
+                  TextField(
+                    key: const Key('business-code'),
+                    controller: _code,
+                    decoration: const InputDecoration(
+                      labelText: 'Business code',
+                    ),
+                    autocorrect: false,
+                    textInputAction: TextInputAction.go,
+                    onSubmitted: (_) => _submit(),
+                    enabled: !_busy,
+                  ),
+                  const SizedBox(height: 12),
+                  if (_error != null)
+                    Text(
+                      _error!,
+                      key: const Key('business-code-error'),
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.error,
+                      ),
+                      textAlign: TextAlign.center,
+                    ),
+                  const SizedBox(height: 12),
+                  FilledButton(
+                    key: const Key('business-code-submit'),
+                    onPressed: _busy ? null : _submit,
+                    child: _busy
+                        ? const SizedBox.square(
+                            dimension: 20,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Text('Continue'),
+                  ),
+                ],
+              ),
             ),
           ),
         ),

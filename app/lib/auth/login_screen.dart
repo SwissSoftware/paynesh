@@ -2,13 +2,19 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../api/api_client.dart';
+import '../branding/paynesh_logo.dart';
 import '../bridge/bridge_screen.dart';
 import '../bridge/bridge_store.dart';
 import 'business.dart';
 import 'session.dart';
 
 class LoginScreen extends StatefulWidget {
-  const LoginScreen({super.key, required this.session, this.business, this.bridgeStore});
+  const LoginScreen({
+    super.key,
+    required this.session,
+    this.business,
+    this.bridgeStore,
+  });
 
   /// When this device holds a bridge token, "Print bridge" opens the Print
   /// bridge screen without a PIN (change add-escpos-printers, design D10).
@@ -114,85 +120,93 @@ class _LoginScreenState extends State<LoginScreen> {
     final business = widget.business;
     return Scaffold(
       body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 360),
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: AutofillGroup(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Text('paynesh POS',
-                      style: Theme.of(context).textTheme.headlineMedium,
-                      textAlign: TextAlign.center),
-                  if (business != null && business.chooses) ...[
-                    const SizedBox(height: 8),
-                    Text(business.name ?? business.code ?? '',
+        // Scrolls when the keyboard leaves too little room (design D4).
+        child: SingleChildScrollView(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 360),
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: AutofillGroup(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const Center(child: PayneshLogo.full()),
+                    if (business != null && business.chooses) ...[
+                      const SizedBox(height: 8),
+                      Text(
+                        business.name ?? business.code ?? '',
                         key: const Key('login-business-name'),
                         style: Theme.of(context).textTheme.titleMedium,
-                        textAlign: TextAlign.center),
-                  ],
-                  const SizedBox(height: 24),
-                  if (notice != null && _error == null) ...[
-                    Text(notice, textAlign: TextAlign.center),
-                    const SizedBox(height: 12),
-                  ],
-                  TextField(
-                    key: const Key('login-username'),
-                    controller: _username,
-                    decoration: const InputDecoration(labelText: 'Username'),
-                    autofillHints: const [AutofillHints.username],
-                    textInputAction: TextInputAction.next,
-                    enabled: !_busy,
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    key: const Key('login-pin'),
-                    controller: _pin,
-                    decoration: const InputDecoration(labelText: 'PIN'),
-                    obscureText: true,
-                    keyboardType: TextInputType.number,
-                    inputFormatters: [
-                      FilteringTextInputFormatter.digitsOnly,
-                      LengthLimitingTextInputFormatter(8),
+                        textAlign: TextAlign.center,
+                      ),
                     ],
-                    onSubmitted: (_) => _submit(),
-                    enabled: !_busy,
-                  ),
-                  const SizedBox(height: 12),
-                  if (_error != null)
-                    Text(_error!,
-                        style: TextStyle(color: Theme.of(context).colorScheme.error),
-                        textAlign: TextAlign.center),
-                  const SizedBox(height: 12),
-                  FilledButton(
-                    key: const Key('login-submit'),
-                    onPressed: _busy ? null : _submit,
-                    child: _busy
-                        ? const SizedBox.square(
-                            dimension: 20,
-                            child: CircularProgressIndicator(strokeWidth: 2))
-                        : const Text('Log in'),
-                  ),
-                  if (_paired) ...[
                     const SizedBox(height: 24),
-                    OutlinedButton.icon(
-                      key: const Key('login-bridge'),
-                      onPressed: _busy ? null : _openBridge,
-                      icon: const Icon(Icons.print_outlined),
-                      label: const Text('Print bridge'),
+                    if (notice != null && _error == null) ...[
+                      Text(notice, textAlign: TextAlign.center),
+                      const SizedBox(height: 12),
+                    ],
+                    TextField(
+                      key: const Key('login-username'),
+                      controller: _username,
+                      decoration: const InputDecoration(labelText: 'Username'),
+                      autofillHints: const [AutofillHints.username],
+                      textInputAction: TextInputAction.next,
+                      enabled: !_busy,
                     ),
-                  ],
-                  if (business != null && business.chooses) ...[
                     const SizedBox(height: 12),
-                    TextButton(
-                      key: const Key('change-business'),
-                      onPressed: _busy ? null : _changeBusiness,
-                      child: const Text('Change business'),
+                    TextField(
+                      key: const Key('login-pin'),
+                      controller: _pin,
+                      decoration: const InputDecoration(labelText: 'PIN'),
+                      obscureText: true,
+                      keyboardType: TextInputType.number,
+                      inputFormatters: [
+                        FilteringTextInputFormatter.digitsOnly,
+                        LengthLimitingTextInputFormatter(8),
+                      ],
+                      onSubmitted: (_) => _submit(),
+                      enabled: !_busy,
                     ),
+                    const SizedBox(height: 12),
+                    if (_error != null)
+                      Text(
+                        _error!,
+                        style: TextStyle(
+                          color: Theme.of(context).colorScheme.error,
+                        ),
+                        textAlign: TextAlign.center,
+                      ),
+                    const SizedBox(height: 12),
+                    FilledButton(
+                      key: const Key('login-submit'),
+                      onPressed: _busy ? null : _submit,
+                      child: _busy
+                          ? const SizedBox.square(
+                              dimension: 20,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Text('Log in'),
+                    ),
+                    if (_paired) ...[
+                      const SizedBox(height: 24),
+                      OutlinedButton.icon(
+                        key: const Key('login-bridge'),
+                        onPressed: _busy ? null : _openBridge,
+                        icon: const Icon(Icons.print_outlined),
+                        label: const Text('Print bridge'),
+                      ),
+                    ],
+                    if (business != null && business.chooses) ...[
+                      const SizedBox(height: 12),
+                      TextButton(
+                        key: const Key('change-business'),
+                        onPressed: _busy ? null : _changeBusiness,
+                        child: const Text('Change business'),
+                      ),
+                    ],
                   ],
-                ],
+                ),
               ),
             ),
           ),

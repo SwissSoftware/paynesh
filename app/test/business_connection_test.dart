@@ -220,6 +220,24 @@ void main() {
     expect(app.loginScreen, findsNothing);
   });
 
+  testWidgets('the code screen shows the PayNesh POS logo above the prompt', (
+    tester,
+  ) async {
+    final app = _StoreApp(tester);
+    await app.start();
+
+    final logo = find.byKey(const Key('app-logo'));
+    final prompt = find.text(
+      'Enter the code of your business. Your admin knows it.',
+    );
+    expect(logo, findsOneWidget);
+    expect(prompt, findsOneWidget);
+    expect(
+      tester.getBottomLeft(logo).dy,
+      lessThanOrEqualTo(tester.getTopLeft(prompt).dy),
+    );
+  });
+
   testWidgets('restores a legacy USB pairing only for the remembered business before login', (tester) async {
     SharedPreferences.setMockInitialValues({'business_code': 'baeren', 'business_name': 'Bären'});
     final requests = <({String host, String token})>[];

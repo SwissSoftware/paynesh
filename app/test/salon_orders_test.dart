@@ -167,7 +167,7 @@ void main() {
 
     await openHistory(tester);
     await tester.tap(
-      find.descendant(of: find.byType(NavigationRail), matching: find.text('New order')),
+      find.descendant(of: find.byType(NavigationRail), matching: find.text('Order')),
     );
     await tester.pumpAndSettle();
 

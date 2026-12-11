@@ -80,7 +80,7 @@ class TablesApi {
   Future<void> renameGroup(int id, String name) =>
       _api.put('/admin/table-groups/$id', {'name': name});
 
-  /// [ids] lists every group once, in the new order.
+  /// [ids] lists every group once, in the Order.
   Future<void> reorderGroups(List<int> ids) =>
       _api.put('/admin/table-groups/order', {'ids': ids});
 

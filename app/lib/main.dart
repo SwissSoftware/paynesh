@@ -8,6 +8,7 @@ import 'auth/business_code_screen.dart';
 import 'auth/login_screen.dart';
 import 'auth/session.dart';
 import 'auth/token_store.dart';
+import 'branding/paynesh_logo.dart';
 import 'bridge/bridge_controller.dart';
 import 'bridge/bridge_screen.dart';
 import 'config.dart';
@@ -64,7 +65,8 @@ class PosApp extends StatefulWidget {
 }
 
 class _PosAppState extends State<PosApp> {
-  static final _theme = ThemeData(colorSchemeSeed: Colors.lightBlueAccent, useMaterial3: true);
+  // Same seed as the logo's brand blue (change add-app-logo).
+  static final _theme = ThemeData(colorSchemeSeed: PayneshLogo.brandSeed, useMaterial3: true);
   static final _phoneTheme = phoneTheme(_theme);
 
   bool _businessRestored = false;
@@ -115,7 +117,7 @@ class _PosAppState extends State<PosApp> {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'paynesh POS',
+      title: 'PayNesh POS',
       theme: _theme,
       // Phone sizing below the breakpoint (change phone-friendly-ui, design
       // D1). Always the same Theme widget, so crossing the breakpoint keeps
@@ -133,7 +135,19 @@ class _PosAppState extends State<PosApp> {
         listenable: Listenable.merge([widget.session, widget.business]),
         builder: (context, _) => switch (widget.session.status) {
           SessionStatus.restoring =>
-            const Scaffold(body: Center(child: CircularProgressIndicator())),
+            const Scaffold(
+              key: Key('restoring'),
+              body: Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    PayneshLogo.mark(),
+                    SizedBox(height: 32),
+                    CircularProgressIndicator(),
+                  ],
+                ),
+              ),
+            ),
           _ when widget.business?.needsCode ?? false =>
             BusinessCodeScreen(business: widget.business!, session: widget.session),
           SessionStatus.loggedOut =>

@@ -5,7 +5,7 @@ import 'package:paynesh_pos/ui/phone_theme.dart';
 import 'support/app_harness.dart';
 import 'support/phone.dart';
 
-/// Anna logged in on the New order tab, with Cola, Beer, and Margherita.
+/// Anna logged in on the Order tab, with Cola, Beer, and Margherita.
 Future<(AppHarness, List<int>)> _start(WidgetTester tester) async {
   final app = AppHarness(tester);
   final b = app.backend;

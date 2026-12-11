@@ -1,4 +1,4 @@
-# paynesh POS
+# PayNesh POS
 
 Restaurant point-of-sale: Spring Boot backend, PostgreSQL, Flutter UI (web first, Android/iOS later).
 Planning lives in `openspec/changes/add-pos-ordering-system/`.

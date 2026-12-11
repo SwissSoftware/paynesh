@@ -13,7 +13,7 @@ class _Menu {
   late int drinks, cola, beer, pizza;
 }
 
-/// Logs in as Anna (or as an admin) on the New order tab, with Cola, Beer, and
+/// Logs in as Anna (or as an admin) on the Order tab, with Cola, Beer, and
 /// Margherita on the menu.
 Future<(AppHarness, _Menu)> start(
   WidgetTester tester, {
@@ -159,7 +159,7 @@ List<String> draftNames(WidgetTester tester) => [
 ];
 
 Future<void> openNewOrder(WidgetTester tester) async {
-  await tester.tap(find.text('New order'));
+  await tester.tap(find.text('Order'));
   await tester.pumpAndSettle();
 }
 
@@ -178,7 +178,7 @@ String sendLabel(WidgetTester tester) =>
     tester.widget<Text>(find.descendant(of: sendButton(), matching: find.byType(Text))).data!;
 
 void main() {
-  group('new order', () {
+  group('Order', () {
     testWidgets('tapping tiles builds the draft on the device with a running total', (
       tester,
     ) async {
@@ -567,7 +567,7 @@ void main() {
     });
 
     testWidgets('a new order opens on the favorite, not on the last selected tab', (tester) async {
-      // Spec order-taking, "New order opens on the favorite".
+      // Spec order-taking, "Order opens on the favorite".
       final rows = _Rows();
       await start(tester, setup: rows.addTo);
       await favoriteTab(tester, rows.row2);
@@ -1670,5 +1670,47 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.textContaining('Voided'), findsOneWidget);
     });
+  });
+
+  group('app bar logo (spec app-branding)', () {
+    for (final width in const [360.0, 1024.0]) {
+      for (final (user, pin, name, title) in const [
+        ('anna', '4711', 'Anna', 'Order'),
+        ('station-bar', '5555', 'Station Bar', 'Station'),
+      ]) {
+        testWidgets('$user at $width px sees logo, title, name and logout',
+            (tester) async {
+          final app = AppHarness(tester);
+          app.backend
+            ..addStaff('anna', 'waiter', '4711', displayName: 'Anna')
+            ..addStaff('station-bar', 'station', '5555', displayName: 'Station Bar');
+          await app.start();
+          await app.login(user, pin);
+          await pumpPhone(tester, width);
+
+          final bar = find.byType(AppBar);
+          final logo = find.descendant(of: bar, matching: find.byKey(const Key('app-logo')));
+          final heading = find.descendant(of: bar, matching: find.text(title));
+          final current = app.currentUser(name);
+          final logout = find.byKey(const Key('logout'));
+          for (final f in [logo, heading, current, logout]) {
+            expect(f, findsOneWidget);
+          }
+          expect(tester.takeException(), isNull);
+          final rects = [for (final f in [logo, heading, current, logout]) tester.getRect(f)];
+          for (final r in rects) {
+            expect(r.left, greaterThanOrEqualTo(0));
+            expect(r.right, lessThanOrEqualTo(width));
+          }
+          // Left to right, without overlapping.
+          for (var i = 1; i < rects.length; i++) {
+            expect(rects[i - 1].right, lessThanOrEqualTo(rects[i].left));
+          }
+          // The wordmark only from 400 px on.
+          expect(find.descendant(of: bar, matching: find.text('PayNesh')),
+              width < 400 ? findsNothing : findsOneWidget);
+        });
+      }
+    }
   });
 }

@@ -13,7 +13,7 @@ import io.swagger.v3.oas.models.media.StringSchema;
 import io.swagger.v3.oas.models.parameters.HeaderParameter;
 
 @Configuration
-@OpenAPIDefinition(info = @Info(title = "paynesh POS API", version = "v1"),
+@OpenAPIDefinition(info = @Info(title = "PayNesh POS API", version = "v1"),
 		security = @SecurityRequirement(name = "bearer"))
 @SecurityScheme(name = "bearer", type = SecuritySchemeType.HTTP, scheme = "bearer")
 public class OpenApiConfig {

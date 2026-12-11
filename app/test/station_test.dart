@@ -54,7 +54,7 @@ void main() {
       await app.start();
       await app.login('station-bar', '5555');
 
-      expect(find.text('New order'), findsNothing);
+      expect(find.text('Order'), findsNothing);
       expect(find.text('History'), findsNothing);
       expect(find.text('Bar · ready · last BAR 0141'), findsOneWidget);
       expect(find.text('BAR 0142 · Table 12 · #${order['id']}'), findsOneWidget);

@@ -10,6 +10,7 @@ import '../admin/staff_screen.dart';
 import '../admin/tables_api.dart';
 import '../admin/tables_screen.dart';
 import '../auth/session.dart';
+import '../branding/paynesh_logo.dart';
 import '../customers/customer_api.dart';
 import '../customers/customers_screen.dart';
 import '../export/export_api.dart';
@@ -107,7 +108,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     final services = terms.items.toLowerCase().startsWith('service');
     return [
       _Section(
-        'New order',
+        'Order',
         Icons.add_shopping_cart,
         () => OrderScreen(
           orderApi: _orderApi,
@@ -229,7 +230,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(sections[index].label),
+        title: _title(sections[index].label),
         actions: [
           Center(child: Text(me.displayName, key: const Key('current-user'))),
           IconButton(
@@ -262,9 +263,21 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     );
   }
 
+  /// The compact logo before the section title (change add-app-logo, design
+  /// D4); below 400 px the logo shrinks to the mark.
+  Widget _title(String label) => Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      const PayneshLogo.compact(),
+      const SizedBox(width: 12),
+      Flexible(child: Text(label, overflow: TextOverflow.ellipsis)),
+    ],
+  );
+
   /// Before the settings are known the sections cannot be built.
   Widget _loading(Me me) => Scaffold(
     appBar: AppBar(
+      title: const PayneshLogo.compact(),
       actions: [
         IconButton(
           key: const Key('logout'),

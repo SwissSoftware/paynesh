@@ -259,7 +259,7 @@ class _OrderScreenState extends State<OrderScreen> with Polling {
     }
   }
 
-  /// Applies a change to the draft. Any change means a new order for the
+  /// Applies a change to the draft. Any change means a Order for the
   /// server, so it needs a new idempotency key.
   void _edit(VoidCallback change) {
     // The confirmation of the previous order would cover the send button.
