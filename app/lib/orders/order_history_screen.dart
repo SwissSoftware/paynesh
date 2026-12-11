@@ -1,3 +1,4 @@
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
 import '../admin/tables_api.dart';
@@ -108,7 +109,9 @@ class _OrderHistoryScreenState extends State<OrderHistoryScreen> with Polling {
       if (table.isNotEmpty) {
         final selected = _selectedTableNumber;
         if (selected != null) {
-          if (order.tableLabel?.toLowerCase() != selected.toLowerCase()) return false;
+          if (order.tableLabel?.toLowerCase() != selected.toLowerCase()) {
+            return false;
+          }
         } else if (!(order.tableLabel?.toLowerCase().contains(table) ?? false)) {
           return false;
         }
@@ -149,6 +152,63 @@ class _OrderHistoryScreenState extends State<OrderHistoryScreen> with Polling {
     if (picked == null || !mounted) return;
     _tableFilter.text = picked;
     setState(() => _selectedTableNumber = picked);
+  }
+
+  Future<void> _openTimePicker() async {
+    final now = DateTime.now();
+    final match = RegExp(r'^([01]\d|2[0-3]):([0-5]\d)$').firstMatch(_timeFilter.text.trim());
+    final initial = match == null
+        ? now
+        : DateTime(now.year, now.month, now.day, int.parse(match[1]!), int.parse(match[2]!));
+    var selected = initial;
+    final picked = await showModalBottomSheet<DateTime>(
+      context: context,
+      showDragHandle: true,
+      useSafeArea: true,
+      builder: (sheetContext) => Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            child: Row(
+              children: [
+                IconButton(
+                  key: const Key('history-time-cancel'),
+                  tooltip: 'Cancel',
+                  onPressed: () => Navigator.pop(sheetContext),
+                  icon: const Icon(Icons.close),
+                ),
+                Expanded(
+                  child: Center(
+                    child: Text('Select time', style: Theme.of(sheetContext).textTheme.titleMedium),
+                  ),
+                ),
+                IconButton(
+                  key: const Key('history-time-confirm'),
+                  tooltip: 'Use selected time',
+                  onPressed: () => Navigator.pop(sheetContext, selected),
+                  icon: const Icon(Icons.check),
+                ),
+              ],
+            ),
+          ),
+          SizedBox(
+            height: 216,
+            child: CupertinoDatePicker(
+              key: const Key('history-time-picker'),
+              mode: CupertinoDatePickerMode.time,
+              use24hFormat: true,
+              minuteInterval: 1,
+              initialDateTime: initial,
+              onDateTimeChanged: (value) => selected = value,
+            ),
+          ),
+        ],
+      ),
+    );
+    if (picked == null || !mounted) return;
+    _timeFilter.text = formatTime(picked);
+    _filterChanged(_timeFilter.text);
   }
 
   @override
@@ -278,7 +338,16 @@ class _OrderHistoryScreenState extends State<OrderHistoryScreen> with Polling {
                       key: const Key('history-filter-time'),
                       controller: _timeFilter,
                       onChanged: _filterChanged,
-                      decoration: const InputDecoration(labelText: 'Time', isDense: true),
+                      decoration: InputDecoration(
+                        labelText: 'Time',
+                        isDense: true,
+                        suffixIcon: IconButton(
+                          key: const Key('history-select-time'),
+                          tooltip: 'Select time',
+                          onPressed: _openTimePicker,
+                          icon: const Icon(Icons.access_time),
+                        ),
+                      ),
                     ),
                   ),
                   SizedBox(

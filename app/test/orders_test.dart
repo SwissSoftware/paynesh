@@ -1,3 +1,4 @@
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:paynesh_pos/orders/order_screen.dart';
@@ -1446,6 +1447,66 @@ void main() {
       expect(find.text('No orders match the filters.'), findsNothing);
     });
 
+    testWidgets('selects a time by scrolling hours and minutes and combines filters', (
+      tester,
+    ) async {
+      final (app, menu) = await start(tester);
+      String localTime(int hour, int minute) =>
+          DateTime(2026, 10, 29, hour, minute).toUtc().toIso8601String();
+      final matching = app.backend.addSentOrder('AB12', app.backend.staff.first, [
+        (menu.cola, 2),
+      ], sentAt: localTime(13, 35));
+      final wrongMinute = app.backend.addSentOrder('AB12', app.backend.staff.first, [
+        (menu.cola, 2),
+      ], sentAt: localTime(13, 34));
+      app.backend.addSentOrder('5', app.backend.staff.first, [
+        (menu.cola, 2),
+      ], sentAt: localTime(13, 35));
+      await openHistory(tester);
+
+      await tester.enterText(find.byKey(const Key('history-filter-table')), 'ab');
+      await tester.enterText(find.byKey(const Key('history-filter-amount')), '9.00');
+      await tester.enterText(find.byKey(const Key('history-filter-time')), '12:34');
+      await tester.tap(find.byKey(const Key('history-select-time')));
+      await tester.pumpAndSettle();
+
+      final picker = tester.widget<CupertinoDatePicker>(
+        find.byKey(const Key('history-time-picker')),
+      );
+      expect(picker.initialDateTime.hour, 12);
+      expect(picker.initialDateTime.minute, 34);
+      expect(find.byType(CupertinoPicker), findsNWidgets(2));
+      await tester.drag(find.byType(CupertinoPicker).at(0), const Offset(0, -32));
+      await tester.pumpAndSettle();
+      await tester.drag(find.byType(CupertinoPicker).at(1), const Offset(0, -32));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('history-time-confirm')));
+      await tester.pumpAndSettle();
+
+      expect(
+        (tester.widget<TextField>(find.byKey(const Key('history-filter-time'))).controller!).text,
+        '13:35',
+      );
+      expect(find.byKey(Key('history-order-${matching['id']}')), findsOneWidget);
+      expect(find.byKey(Key('history-order-${wrongMinute['id']}')), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('canceling the time picker preserves incomplete manual input', (tester) async {
+      await start(tester);
+      await openHistory(tester);
+      final timeField = find.byKey(const Key('history-filter-time'));
+      await tester.enterText(timeField, '18:');
+
+      await tester.tap(find.byKey(const Key('history-select-time')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('history-time-cancel')));
+      await tester.pumpAndSettle();
+
+      expect(tester.widget<TextField>(timeField).controller!.text, '18:');
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('keeps filters while polling new orders', (tester) async {
       final (app, _) = await start(tester);
       app.backend.addSentOrder('8', app.backend.staff.first, const []);
@@ -1486,10 +1547,18 @@ void main() {
     testWidgets('filters fit on a narrow screen', (tester) async {
       await start(tester, size: const Size(400, 800), setup: (backend) => backend.addTable('1'));
       await openHistory(tester);
+      expect(tester.takeException(), isNull);
 
       expect(find.byKey(const Key('history-filter-table')), findsOneWidget);
       expect(find.byKey(const Key('history-filter-time')), findsOneWidget);
       expect(find.byKey(const Key('history-filter-amount')), findsOneWidget);
+      expect(find.byKey(const Key('history-select-time')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('history-select-time')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('history-time-picker')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.tap(find.byKey(const Key('history-time-cancel')));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('history-select-table')));
       await tester.pumpAndSettle();
       expect(tableChip('1'), findsOneWidget);
@@ -1678,8 +1747,7 @@ void main() {
         ('anna', '4711', 'Anna', 'Order'),
         ('station-bar', '5555', 'Station Bar', 'Station'),
       ]) {
-        testWidgets('$user at $width px sees logo, title, name and logout',
-            (tester) async {
+        testWidgets('$user at $width px sees logo, title, name and logout', (tester) async {
           final app = AppHarness(tester);
           app.backend
             ..addStaff('anna', 'waiter', '4711', displayName: 'Anna')
@@ -1697,7 +1765,9 @@ void main() {
             expect(f, findsOneWidget);
           }
           expect(tester.takeException(), isNull);
-          final rects = [for (final f in [logo, heading, current, logout]) tester.getRect(f)];
+          final rects = [
+            for (final f in [logo, heading, current, logout]) tester.getRect(f),
+          ];
           for (final r in rects) {
             expect(r.left, greaterThanOrEqualTo(0));
             expect(r.right, lessThanOrEqualTo(width));
@@ -1707,8 +1777,10 @@ void main() {
             expect(rects[i - 1].right, lessThanOrEqualTo(rects[i].left));
           }
           // The wordmark only from 400 px on.
-          expect(find.descendant(of: bar, matching: find.text('PayNesh')),
-              width < 400 ? findsNothing : findsOneWidget);
+          expect(
+            find.descendant(of: bar, matching: find.text('PayNesh')),
+            width < 400 ? findsNothing : findsOneWidget,
+          );
         });
       }
     }
